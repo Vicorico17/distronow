@@ -1,0 +1,14 @@
+.suite { display: grid; gap: 24px; }
+.filters { display: flex; gap: 10px; flex-wrap: wrap; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); gap: 12px; }
+.suite button { border: 1px solid #bbc5c9; border-radius: 10px; padding: 12px 16px; background: #fff; color: #173b3b; cursor: pointer; text-align: left; }
+.suite button[aria-pressed="true"] { border-color: #176658; background: #e5f3ed; }
+.suite button:disabled { opacity: .5; cursor: default; }
+.suite button:focus-visible, .suite input:focus-visible, .suite textarea:focus-visible { outline: 3px solid #298674; outline-offset: 3px; }
+.suite button strong, .suite button span { display: block; margin: 5px 0; }
+.card { min-height: 145px; }
+.panel { display: grid; gap: 16px; padding: 24px; border: 1px solid #d5deda; border-radius: 16px; background: #fafcfb; min-width: 0; }
+.panel label { display: grid; gap: 8px; }
+.panel input, .panel textarea { box-sizing: border-box; width: 100%; padding: 12px; border: 1px solid #bbc5c9; border-radius: 8px; font: inherit; background: white; color: #173b3b; }
+.panel textarea { resize: vertical; line-height: 1.6; }
+.panel p, .panel a { overflow-wrap: anywhere; }

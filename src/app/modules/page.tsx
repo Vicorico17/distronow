@@ -7,6 +7,7 @@ export default function ModulesPage() {
       <nav>
         <Link href="/" className="brand-mark">DistroNow</Link>
         <span className="nav-link-row">
+          <Link className="nav-action" href="/testing">Start testing</Link>
           <Link className="nav-action" href="/process">Process</Link>
           <Link className="nav-action" href="/projects">Projects</Link>
         </span>

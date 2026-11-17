@@ -10,6 +10,14 @@ import {
 
 const MODULES = [
   {
+    name: "Growth Suite",
+    title: "Native Research & Marketing",
+    description: "Run 24 native workflows for strategy, discovery, content, creators, search, and campaign planning. Review, approve, and export saved work.",
+    href: "growth",
+    action: "Open Growth Suite",
+    active: true,
+  },
+  {
     name: "Content Studio",
     title: "Website-to-Content Workspace",
     description:

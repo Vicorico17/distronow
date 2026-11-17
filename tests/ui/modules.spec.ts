@@ -5,6 +5,7 @@ test("global modules menu exposes every process module and the reencoder", async
   await expect(page.getByRole("heading", { name: "One menu for every specialist tool." })).toBeVisible();
 
   for (const name of [
+    "Native Growth Suite",
     "DistroNow / Content Studio",
     "accman",
     "Email Marketing",
