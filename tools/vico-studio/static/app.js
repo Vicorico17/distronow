@@ -9,6 +9,18 @@ const engineGuides = {
   higgsfield: { title: 'Test Higgsfield', steps: ['Connect HUNCH or save a direct API key in Connections.', 'Choose a model and enter a prompt.', 'Check the estimate before you submit the paid generation.'] },
 };
 let boot, health, workflow, workflowName='', jobs=[], submitting=false, refreshing=false, toastTimer;
+let catalog = null;
+let catalogError = '';
+let liveEstimate = null;
+let expiryTimer;
+const templates = [
+  { id: 'product', title: 'Product photo', endpoint: 'higgsfield-ai/soul/v2/standard', fallback: 'soul2', settings: { aspect_ratio: '1:1', resolution: '720p' }, prompt: 'Square product photo of [product] on a warm ivory surface. Soft window lighting, natural shadow, clean background, sharp product details. Leave space for the headline.' },
+  { id: 'social', title: 'Portrait social ad', endpoint: 'higgsfield-ai/soul/v2/standard', fallback: 'soul2', settings: { aspect_ratio: '9:16', resolution: '720p' }, prompt: 'Vertical editorial ad for [product] aimed at [audience]. Show the product in use, with a bold focal point and clear space for copy. Use [brand colors] and natural lighting.' },
+  { id: 'hero', title: 'Landing page hero', endpoint: 'higgsfield-ai/soul/v2/standard', fallback: 'soul2', settings: { aspect_ratio: '16:9', resolution: '720p' }, prompt: 'Wide hero image for [brand]. Place [product] on the right in a credible real-world setting. Keep the left half visually quiet for the headline and CTA. Use a restrained palette and soft light.' },
+  { id: 'type', title: 'Poster with a headline', endpoint: 'ideogram/v4.0', settings: {}, prompt: 'Design a clean print-style poster for [brand] with the exact headline “[headline]”. Strong typographic hierarchy, high contrast, [brand colors], generous margins and one simple product visual.' },
+  { id: 'video', title: '3-second product clip', endpoint: 'kling-video/v4.0-flash/text-to-video', fallback: 'kling4flash', settings: { duration: 3, aspect_ratio: '9:16', resolution: '720p' }, prompt: 'A 3-second vertical clip of [product] on a studio pedestal. A single smooth push-in reveals the texture as a soft highlight moves across the surface. Keep the product shape and placement consistent.' },
+  { id: 'campaign', title: '2K campaign visual', endpoint: 'kling-image/v4.0/text-to-image', settings: { resolution: '2k', aspect_ratio: '4:3' }, prompt: 'Create a campaign visual for [product] for [audience]. Convey [main benefit] with one clear visual idea, match [brand colors], and reserve a clean area for the call to action.' },
+];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = value => value == null ? '—' : '$'+Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:4});
 const date = value => value ? new Date(value).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}) : 'Not yet synced';
@@ -17,7 +29,7 @@ let marketingBrief = null;
 const active = j => ['submitting','queued','running','in_progress'].includes(j.status);
 function toast(message){$('toast').textContent=message;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,6500);}
 async function api(path,body){const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json','X-Studio-Token':boot.token},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw new Error(data.error||'Request failed');return data;}
-function page(name){if(!$('page-'+name))name='create';document.querySelectorAll('.page').forEach(p=>p.hidden=p.id!=='page-'+name);document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));$('page-label').textContent={create:'Create',jobs:'Generations',gallery:'Library',balances:'Balances & usage',connections:'Connections'}[name];history.replaceState(null,'','#'+name);}
+function page(name){if(!$('page-'+name))name='create';document.querySelectorAll('.page').forEach(p=>p.hidden=p.id!=='page-'+name);document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));$('page-label').textContent={create:'Create',models:'Models',jobs:'Generations',gallery:'Library',balances:'Balances & usage',connections:'Connections'}[name];history.replaceState(null,'','#'+name);}
 function badge(state,label){return `<span class="badge ${esc(state)}">${esc(label||state.replaceAll('_',' '))}</span>`;}
 function renderProviders(){const cfg=boot.config;const local=health?.local;const rp=health?.runpod;const cloud=health?.remote;const hf=cfg.hunch_key_saved||cfg.hf_key_saved;const rows=[
  {id:'local',letter:'C',color:'mint',name:'ComfyUI Local',state:local?.state||'checking',label:local?.state==='online'?'Connected':local?.state==='offline'?'Offline':'Checking',value:local?.state==='online'?(local.gpu?.match(/RTX\s+\d+[^:]*/)?.[0]?.trim()||'GPU connected'):'Your computer',unit:local?.vram_total?`${(local.vram_total/2**30).toFixed(0)} GB`:'',sub:local?.state==='online'?`${local.running} running · ${local.pending} queued · ComfyUI ${local.version}`:'Start ComfyUI to connect'},
@@ -29,10 +41,121 @@ function renderProviders(){const cfg=boot.config;const local=health?.local;const
  const pods=rp?.pods||[];$('pods').innerHTML=pods.length?pods.map(p=>`<div class="pod"><div>${esc(p.name||p.id)}<small>${esc(p.id)}</small></div><div>${badge(p.desiredStatus.toLowerCase(),p.desiredStatus)}</div><div>${money(p.costPerHr)} / hr</div></div>`).join(''):`<div class="empty-mini"><span>◈</span><div>${rp?.state==='connected'?'No pods on this account':'Connect Runpod to see your instances'}<p>${esc(rp?.message||'Provisioning and pod controls are available in the Runpod console.')}</p></div></div>`;
  updateReady();
 }
-function renderModelFields(){const m=boot.models.find(m=>m.id===$('model').value);$('model-desc').textContent=m.description;$('ratio').innerHTML=m.ratios.map(r=>`<option>${r}</option>`).join('');$('resolution').innerHTML=m.resolutions.map(r=>`<option>${r}</option>`).join('');$('duration-field').hidden=m.kind!=='video';$('duration').innerHTML=(m.durations||[]).map(d=>`<option value="${d}">${d} seconds</option>`).join('');resetEstimate();}
+const currentModel = () => catalog?.models.find(model => model.endpoint === $('model').value);
+function modelLabel(model) {
+  if (!model.endpoint) return model.name;
+  const segments = model.endpoint.split('/');
+  const last = segments.at(-1);
+  const operation = /^(?:v\d|std$|pro$|fast$|series$)/.test(last) ? segments.slice(-2).join(' · ') : last;
+  return model.name + ' · ' + operation.replaceAll('-', ' ');
+}
+const fieldLabel = key => key.replace(/_urls?$/, match => match === '_url' ? ' URL' : ' URLs').replaceAll('_', ' ').replace(/^./, char => char.toUpperCase());
+const fieldType = field => field.type.split(/[ [<|]/)[0].toLowerCase();
+
+function renderField(name, field) {
+  const type = fieldType(field);
+  const id = 'model-field-' + name;
+  let control;
+  if (field.options?.length || type === 'boolean') {
+    control = document.createElement('select');
+    if (!field.required) control.add(new Option('Provider default', ''));
+    for (const value of field.options || ['true', 'false']) control.add(new Option(value, value));
+  } else if (type === 'array' || type === 'object') {
+    control = document.createElement('textarea');
+    control.rows = 2;
+    control.placeholder = name.endsWith('_urls') ? 'One public HTTPS URL per line' : type === 'array' ? 'JSON array' : 'JSON object';
+  } else {
+    control = document.createElement('input');
+    control.type = name.endsWith('_url') ? 'url' : ['integer', 'number'].includes(type) ? 'number' : 'text';
+    if (control.type === 'number') {
+      control.step = type === 'integer' ? '1' : 'any';
+      if (field.min !== undefined) control.min = field.min;
+      if (field.max !== undefined) control.max = field.max;
+    }
+  }
+  control.id = id;
+  control.dataset.modelField = name;
+  if (field.default != null && !name.endsWith('_urls')) {
+    control.value = typeof field.default === 'object' ? JSON.stringify(field.default) : String(field.default);
+  }
+  const label = document.createElement('label');
+  label.htmlFor = id;
+  label.textContent = fieldLabel(name) + (field.required ? ' · Required' : '');
+  const wrapper = document.createElement('div');
+  wrapper.className = 'field';
+  wrapper.append(label, control);
+  return wrapper;
+}
+
+function renderModelFields() {
+  const selected = currentModel();
+  const legacy = boot.models.find(model => model.id === $('model').value);
+  $('legacy-model-fields').hidden = Boolean(selected);
+  $('catalog-fields').hidden = !selected;
+  $('model-desc').textContent = selected ? (selected.price || 'Live price available for supported settings') : legacy?.description || '';
+  if (selected) {
+    const required = [];
+    const optional = [];
+    for (const [name, field] of Object.entries(selected.fields)) {
+      if (name !== 'prompt') (field.required ? required : optional).push(renderField(name, field));
+    }
+    $('required-settings').replaceChildren(...required);
+    $('optional-fields').replaceChildren(...optional);
+    $('optional-settings').hidden = !optional.length;
+    $('optional-settings').open = false;
+  } else if (legacy) {
+    $('required-settings').replaceChildren();
+    $('optional-fields').replaceChildren();
+    $('ratio').replaceChildren(...legacy.ratios.map(value => new Option(value)));
+    $('resolution').replaceChildren(...legacy.resolutions.map(value => new Option(value)));
+    $('duration-field').hidden = legacy.kind !== 'video';
+    $('duration').replaceChildren(...(legacy.durations || []).map(value => new Option(value + ' seconds', value)));
+  }
+  syncPromptField();
+  resetEstimate();
+}
+
+function syncPromptField() {
+  const provider = $('provider').value;
+  const model = provider === 'higgsfield' ? currentModel() : null;
+  $('prompt-field').hidden = Boolean(model && !model.fields.prompt);
+  $('prompt').required = model ? model.fields.prompt?.required === true : !usesComfy(provider);
+  for (const control of $('catalog-fields').querySelectorAll('[data-model-field]')) control.disabled = !model;
+  $('prompt-help').textContent = $('prompt').required ? 'Required' : usesComfy(provider) && $('prompt-node').value
+    ? 'Replaces only the selected text node' : 'Optional';
+}
+
+function catalogInput(model) {
+  const input = {};
+  for (const [name, field] of Object.entries(model.fields)) {
+    const fieldElement = name === 'prompt' ? $('prompt') : $('model-field-' + name);
+    const text = fieldElement.value.trim();
+    if (!text) {
+      if (field.required) throw new Error('Enter ' + fieldLabel(name).toLowerCase() + '.');
+      continue;
+    }
+    if (!fieldElement.checkValidity()) throw new Error('Check ' + fieldLabel(name).toLowerCase() + '.');
+    const type = fieldType(field);
+    try {
+      if (type === 'boolean') input[name] = text === 'true';
+      else if (type === 'integer' || type === 'number') input[name] = Number(text);
+      else if (type === 'array' && name.endsWith('_urls') && !text.startsWith('[')) input[name] = text.split(/\r?\n/).map(url => url.trim()).filter(Boolean);
+      else if (type === 'array' || type === 'object') input[name] = JSON.parse(text);
+      else input[name] = text;
+    } catch { throw new Error('Enter valid JSON for ' + fieldLabel(name).toLowerCase() + '.'); }
+  }
+  return input;
+}
 function resetEstimate() {
+  liveEstimate = null;
+  clearTimeout(expiryTimer);
   const costs = {local:['Local compute','Power costs not tracked'],runpod:['Pod hourly billing','Your running pod continues to bill'],runpod_serverless:['Pay per generation','See Runpod for model pricing'],higgsfield:['Not estimated yet','Check the price for your exact settings']};
+  const pricing = boot?.runpod_image_pricing;
+  const size = pricing?.sizes[$('serverless-ratio').value];
+  if (size) costs.runpod_serverless = [money(size[0] * size[1] / 1000000 * pricing.usd_per_megapixel),
+    `Estimated · ${size[0]} × ${size[1]} at $0.0024 per megapixel`];
   [$('estimate-value').textContent,$('estimate-note').textContent] = costs[$('provider').value];
+  updateReady();
 }
 function providerChanged() {
   const provider = $('provider').value;
@@ -41,8 +164,7 @@ function providerChanged() {
   $('serverless-fields').hidden = provider !== 'runpod_serverless';
   $('comfy-fields').hidden = !comfy;
   $('estimate').hidden = provider !== 'higgsfield';
-  $('prompt-help').textContent = !comfy ? 'Required' : $('prompt-node').value ? 'Replaces only the selected text node' : 'Optional note; workflow inputs stay unchanged';
-  $('prompt').required = !comfy;
+  syncPromptField();
   renderEngineGuide(provider);
   resetEstimate();
   renderProviders();
@@ -63,6 +185,7 @@ function updateReady() {
   const provider = $('provider').value;
   let reason = '';
   if (provider === 'higgsfield' && !boot.config.hf_key_saved && !boot.config.hunch_key_saved) reason = 'Connect HUNCH or add a Higgsfield API key.';
+  if (provider === 'higgsfield' && !reason && !liveEstimate) reason = 'Check the live estimate to enable Generate.';
   if (provider === 'runpod_serverless' && !boot.config.runpod_key_saved) reason = 'Add a Runpod API key with generation access in Connections.';
   if (provider === 'runpod_serverless' && !boot.runpod_serverless) reason = 'Restart Vico Studio to enable Runpod Serverless.';
   if (usesComfy(provider) && !workflow) reason = 'Import an API-format workflow to get started.';
@@ -75,14 +198,119 @@ function updateReady() {
   $('generate-note').textContent = reason || ready[provider];
 }
 function renderJobs(){const filter=$('job-filter').value;const shown=jobs.filter(j=>filter==='all'||filter==='active'&&active(j)||filter==='completed'&&j.status==='completed'||filter==='failed'&&!active(j)&&j.status!=='completed');$('job-count').textContent=jobs.length;
- $('jobs-list').innerHTML=shown.length?shown.map(j=>`<article class="job"><div><h3>${esc(j.model)}</h3><small>${esc(names[j.provider])} · ${date(j.created)}</small>${j.campaign ? '<p>Campaign: ' + esc(j.campaign.title) + '</p>' : ''}<p>${esc(j.prompt||'Imported workflow')}</p>${j.error?`<p class="error">${esc(j.error)}</p>`:''}${j.poll_error?`<p class="error">Status check: ${esc(j.poll_error)}</p>`:''}<div class="job-actions">${j.outputs.map((o,i)=>`<a href="${esc(safeURL(o.url))}" target="_blank" rel="noopener noreferrer">Open output ${i+1} ↗</a>`).join('')}<button class="text-button" data-reuse="${j.id}">Reuse prompt</button></div>${j.provider_cost_usd != null ? `<p>Provider-reported cost: ${money(j.provider_cost_usd)}</p>` : ''}<small>Job ${esc(j.request_id||j.id)}</small></div>${badge(j.status)}</article>`).join(''):`<div class="empty"><h2>${jobs.length?'No matching generations':'Your first idea starts here.'}</h2><p>${jobs.length?'Choose another status filter.':'Generations you start in this dashboard will appear here.'}</p><button class="secondary" data-go="create">Create something ↗</button></div>`;
+ $('jobs-list').innerHTML=shown.length?shown.map(j=>`<article class="job"><div><h3>${esc(j.model)}</h3><small>${esc(names[j.provider])} · ${date(j.created)}</small>${j.campaign ? '<p>Campaign: ' + esc(j.campaign.title) + '</p>' : ''}<p>${esc(j.prompt||'Imported workflow')}</p>${j.error?`<p class="error">${esc(j.error)}</p>`:''}${j.poll_error?`<p class="error">Status check: ${esc(j.poll_error)}</p>`:''}<div class="job-actions">${j.outputs.map((o,i)=>`<a href="${esc(safeURL(o.url))}" target="_blank" rel="noopener noreferrer">Open output ${i+1} ↗</a>`).join('')}<button class="text-button" data-reuse="${j.id}">Reuse prompt</button></div>${j.estimate_usd != null && j.provider_cost_usd == null ? `<p>Estimate at submission: ${money(j.estimate_usd)}</p>` : j.provider_cost_usd != null ? `<p>Provider-reported cost: ${money(j.provider_cost_usd)}</p>` : ''}<small>Job ${esc(j.request_id||j.id)}</small></div>${badge(j.status)}</article>`).join(''):`<div class="empty"><h2>${jobs.length?'No matching generations':'Your first idea starts here.'}</h2><p>${jobs.length?'Choose another status filter.':'Generations you start in this dashboard will appear here.'}</p><button class="secondary" data-go="create">Create something ↗</button></div>`;
  renderMarketingBrief();
  const last=jobs[0];$('latest-activity').innerHTML=last?`<div class="empty-mini"><span>✧</span><div>${esc(last.model)}<p>${esc(names[last.provider])} · ${date(last.created)}</p></div>${badge(last.status)}</div>`:'<div class="empty-mini"><span>✧</span><div>A fresh canvas<p>Your generations will appear here.</p></div></div>';
  const assets=jobs.filter(j=>j.status==='completed').flatMap(j=>j.outputs.map(o=>({j,o})));$('gallery').innerHTML=assets.length?assets.map(({j,o})=>{const url=esc(safeURL(o.url));return `<article class="asset">${o.kind==='video'?`<video src="${url}" controls preload="metadata"></video>`:o.kind==='audio'?`<audio src="${url}" controls preload="metadata"></audio>`:`<img src="${url}" alt="${esc(j.prompt||j.model)}" loading="lazy">`}<div class="asset-info"><h3>${esc(j.model)}</h3><small>${date(j.created)} · ${esc(names[j.provider])}</small>${j.expires_at?`<small>Provider link expires ${date(j.expires_at)}</small>`:''}<a href="${url}" target="_blank" rel="noopener noreferrer">Open / save original ↗</a></div></article>`;}).join(''):'<div class="empty"><h2>A home for what you make.</h2><p>Your completed images and videos will appear here.</p><button class="secondary" data-go="create">Start creating ↗</button></div>';
 }
 function populateConnections(){const c=boot.config;for(const [id,key] of [['local-url','local_url'],['remote-url','remote_url'],['hush-url','hush_url'],['hf-auth','hf_auth'],['hf-balance','hf_balance']])$(id).value=c[key]??'';for(const id of ['hf-key','hunch-key','runpod-key','remote-key']){$(id).value='';$(id+'-state').textContent=c[id.replaceAll('-','_')+'_saved']?'Saved / environment':'';$('clear-'+id).checked=false;}}
 async function refresh(){if(refreshing)return;refreshing=true;$('refresh').disabled=true;$('sync-label').textContent='Syncing providers…';try{health=await api('/api/status');renderProviders();$('sync-label').textContent='Updated '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});}catch(e){$('sync-label').textContent='Connection check failed';toast(e.message);}finally{refreshing=false;$('refresh').disabled=false;}}
-function generationBody(){const p=$('provider').value;return {provider:p,prompt:$('prompt').value,model:$('model').value,ratio:$('ratio').value,resolution:$('resolution').value,duration:Number($('duration').value),serverless_ratio:$('serverless-ratio').value,workflow:usesComfy(p)?workflow:null,workflow_name:workflowName,prompt_node:$('prompt-node').value,campaign:marketingBrief};}
+function generationBody() {
+  const provider = $('provider').value;
+  const model = provider === 'higgsfield' ? currentModel() : null;
+  const body = { provider, prompt: $('prompt').value, model: $('model').value,
+    ratio: $('ratio').value, resolution: $('resolution').value, duration: Number($('duration').value),
+    serverless_ratio: $('serverless-ratio').value, workflow: usesComfy(provider) ? workflow : null,
+    workflow_name: workflowName, prompt_node: $('prompt-node').value, campaign: marketingBrief };
+  if (model) {
+    body.hf_input = catalogInput(model);
+    body.model_label = modelLabel(model);
+    body.prompt = body.hf_input.prompt || '';
+  }
+  return body;
+}
+
+function renderCatalog() {
+  const models = catalog?.models || boot.models;
+  const filter = $('model-search').value.trim().toLowerCase();
+  const kind = $('model-kind').value;
+  const items = models.filter(model => (!kind || model.kind === kind) &&
+    [model.name, model.endpoint || ''].some(value => value.toLowerCase().includes(filter)));
+  const status = catalog ? items.length + ' of ' + models.length + ' image and video operations'
+    : catalogError || 'Connect HUNCH in Connections for the full catalog.';
+  $('catalog-status').textContent = status;
+  const cards = items.map(model => {
+    const required = Object.entries(model.fields || {}).filter(([, field]) => field.required).map(([name]) => fieldLabel(name));
+    return `<article class="panel model-card"><span class="engine-icon ${model.kind === 'video' ? 'lavender' : 'mint'}">${model.kind === 'video' ? '▶' : '▧'}</span>
+      <h2>${esc(modelLabel(model))}</h2>
+      <small>${esc(model.price ? (model.price.startsWith('720p test:') ? model.price : 'Published · ' + model.price) : 'Check live estimate')}</small>
+      <p>${esc(required.length ? 'Required · ' + required.join(', ') : model.description || 'Model settings in Create')}</p>
+      <div class="model-actions"><button class="secondary" data-use-model="${esc(model.endpoint || model.id)}">Use model</button>
+      ${model.docs ? `<a href="${esc(safeURL(model.docs))}" target="_blank" rel="noopener noreferrer">Setup ↗</a>` : ''}</div></article>`;
+  });
+  if (!filter && !kind) {
+    for (const model of catalog?.unavailable || []) {
+      cards.push(`<article class="panel model-card"><h2>${esc(model.name)}</h2><p>Uses a separate setup workflow.</p><div class="model-actions"><a href="${esc(safeURL(model.docs))}" target="_blank" rel="noopener noreferrer">Setup ↗</a></div></article>`);
+    }
+  }
+  $('model-library').innerHTML = cards.join('') || '<p>No models match your search.</p>';
+}
+
+function populateModelPicker() {
+  const previous = $('model').value;
+  const options = catalog?.models || boot.models;
+  $('model').replaceChildren(...options.map(model => new Option(modelLabel(model), model.endpoint || model.id)));
+  if (options.some(model => (model.endpoint || model.id) === previous)) $('model').value = previous;
+  else if (catalog?.models.some(model => model.endpoint === 'higgsfield-ai/soul/v2/standard')) $('model').value = 'higgsfield-ai/soul/v2/standard';
+  const choice = $('creative-template').value;
+  $('creative-template').replaceChildren(new Option('Choose a template', ''), ...templates.filter(template =>
+    options.some(model => model.endpoint === template.endpoint || model.id === template.fallback && !!template.fallback)
+  ).map(template => new Option(template.title, template.id)));
+  $('creative-template').value = choice;
+  if (!$('creative-template').selectedOptions.length) $('creative-template').value = '';
+  $('apply-template').disabled = !$('creative-template').value;
+  renderModelFields();
+  renderCatalog();
+}
+
+async function loadCatalog() {
+  const settings = boot.config;
+  let result = null;
+  let errorMessage = '';
+  if (settings.hunch_key_saved) {
+    $('catalog-status').textContent = 'Loading HUNCH models…';
+    try { result = await api('/api/higgsfield/catalog'); }
+    catch { errorMessage = 'Could not load the HUNCH model catalog. Check the connection and refresh.'; }
+  }
+  if (settings !== boot.config) return;
+  catalog = result;
+  catalogError = errorMessage;
+  populateModelPicker();
+}
+
+function selectStudioModel(id) {
+  $('provider').value = 'higgsfield';
+  $('model').value = id;
+  renderModelFields();
+  providerChanged();
+  page('create');
+}
+
+$('model-search').addEventListener('input', () => { if (boot) renderCatalog(); });
+$('model-kind').addEventListener('change', () => { if (boot) renderCatalog(); });
+$('model-library').addEventListener('click', event => {
+  const button = event.target.closest('[data-use-model]');
+  if (button) selectStudioModel(button.dataset.useModel);
+});
+$('catalog-fields').addEventListener('input', resetEstimate);
+$('serverless-ratio').addEventListener('change', resetEstimate);
+$('creative-template').addEventListener('change', () => {
+  $('apply-template').disabled = !$('creative-template').value;
+});
+$('apply-template').addEventListener('click', () => {
+  const template = templates.find(item => item.id === $('creative-template').value);
+  if (!template) return;
+  const model = catalog?.models.some(item => item.endpoint === template.endpoint) ? template.endpoint : template.fallback;
+  if (!model) return;
+  selectStudioModel(model);
+  $('prompt').value = template.prompt;
+  for (const [name, value] of Object.entries(template.settings)) {
+    const control = currentModel() ? $('model-field-' + name) : $(name === 'aspect_ratio' ? 'ratio' : name);
+    if (control) control.value = String(value);
+  }
+  resetEstimate();
+  $('prompt').focus();
+});
 document.addEventListener('click',event=>{const nav=event.target.closest('[data-page],[data-go]');if(nav)page(nav.dataset.page||nav.dataset.go);const provider=event.target.closest('[data-provider]');if(provider){$('provider').value=provider.dataset.provider;providerChanged();}const reuse=event.target.closest('[data-reuse]');if(reuse){const job=jobs.find(j=>j.id===reuse.dataset.reuse);$('prompt').value=job.prompt;marketingBrief=job.campaign||null;$('marketing-brief').value='';renderMarketingBrief();resetEstimate();updateReady();page('create');toast('Prompt copied. Choose your provider and workflow before running.');}});
 $('provider').addEventListener('change',providerChanged);$('model').addEventListener('change',renderModelFields);['prompt','ratio','resolution','duration'].forEach(id=>$(id).addEventListener('input',resetEstimate));$('job-filter').addEventListener('change',renderJobs);$('refresh').addEventListener('click',refresh);
 $('prompt-node').addEventListener('change',()=>{$('prompt-help').textContent=$('prompt-node').value?'Replaces only the selected text node':'Optional note; workflow inputs stay unchanged';if($('prompt-node').value&&!marketingBrief)$('prompt').value=workflow[$('prompt-node').value].inputs.text;updateReady();});
@@ -153,16 +381,49 @@ $('load-sample').addEventListener('click', async () => {
     button.disabled = false;
   }
 });
-$('estimate').addEventListener('click',async()=>{const button=$('estimate');button.disabled=true;button.textContent='Checking…';const body=generationBody();try{const result=await api('/api/estimate',body);if(JSON.stringify(body)===JSON.stringify(generationBody())){$('estimate-value').textContent=money(result.usd);$('estimate-note').textContent='Live estimate · '+date(result.checked);}else toast('Settings changed. Check the estimate again.');}catch(e){toast(e.message);}finally{button.disabled=false;button.textContent='Check estimate ↗';}});
+$('estimate').addEventListener('click', async () => {
+  const button = $('estimate');
+  button.disabled = true;
+  button.textContent = 'Checking…';
+  resetEstimate();
+  try {
+    if ($('prompt').required && !$('prompt').value.trim()) throw new Error('Enter a prompt first.');
+    const body = generationBody();
+    const result = await api('/api/estimate', body);
+    if (JSON.stringify(body) !== JSON.stringify(generationBody())) {
+      toast('Settings changed. Check the estimate again.');
+      return;
+    }
+    liveEstimate = { body: JSON.stringify(body), quote: result.quote };
+    $('estimate-value').textContent = money(result.usd);
+    $('estimate-note').textContent = 'Live estimate · ' + date(result.checked);
+    expiryTimer = setTimeout(resetEstimate, result.quote ? Math.max(0, result.quote.expires * 1000 - Date.now()) : 600000);
+    updateReady();
+  } catch (error) {
+    $('estimate-note').textContent = 'Estimate unavailable for these settings. Try another configuration or model.';
+    toast(error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Check estimate ↗';
+  }
+});
 $('generate-form').addEventListener('submit', event => {
   event.preventDefault();
   if (submitting || $('generate').disabled) return;
-  const body = generationBody();
+  let body;
+  try { body = generationBody(); }
+  catch (error) { toast(error.message); return; }
+  const estimate = liveEstimate;
+  if (body.provider === 'higgsfield' && estimate?.body !== JSON.stringify(body)) {
+    resetEstimate();
+    toast('Check the live estimate again.');
+    return;
+  }
   const confirmation = {
     local: 'Queue the imported workflow on this computer. It will use your local GPU.',
     runpod: 'Queue the imported workflow on your Runpod ComfyUI server. Your running pod continues to incur its normal charges.',
-    runpod_serverless: 'Submit one FLUX.1 Schnell image to Runpod Serverless. Runpod charges your account for the request.',
-    higgsfield: `Submit one ${boot.models.find(model => model.id === body.model)?.name ?? 'image or video'} request to Higgsfield. Cost: ${$('estimate-value').textContent}. Provider charges apply.`,
+    runpod_serverless: `Submit one FLUX.1 Schnell image to Runpod Serverless. Estimated cost ${$('estimate-value').textContent}.`,
+    higgsfield: `Submit one ${body.model_label || boot.models.find(model => model.id === body.model)?.name || 'generation'} request to Higgsfield. Estimated cost ${$('estimate-value').textContent}.`,
   };
   $('confirm-copy').textContent = confirmation[body.provider];
   const dialog = $('confirm-dialog');
@@ -170,11 +431,16 @@ $('generate-form').addEventListener('submit', event => {
   dialog.showModal();
   dialog.addEventListener('close', async () => {
     if (dialog.returnValue !== 'start') return;
+    if (body.provider === 'higgsfield' && liveEstimate !== estimate) {
+      toast('Check the live estimate again.');
+      return;
+    }
     submitting = true;
     updateReady();
     $('generate').querySelector('span').textContent = 'Submitting…';
     try {
-      const job = await api('/api/generate', { ...body, confirmed: true });
+      const job = await api('/api/generate', { ...body, confirmed: true, quote: estimate?.quote });
+      if (body.provider === 'higgsfield') resetEstimate();
       jobs.unshift(job);
       renderJobs();
       page('jobs');
@@ -190,11 +456,32 @@ $('generate-form').addEventListener('submit', event => {
     }
   }, { once: true });
 });
-$('connections-form').addEventListener('submit',async event=>{event.preventDefault();$('save-connections').disabled=true;const body={};for(const id of ['local-url','remote-url','hush-url','hf-auth','hf-key','hunch-key','runpod-key','remote-key'])body[id.replaceAll('-','_')]=$(id).value;const balance=$('hf-balance').value;if(balance!==(boot.config.hf_balance==null?'':String(boot.config.hf_balance)))body.hf_balance=balance;for(const id of ['hf-key','hunch-key','runpod-key','remote-key'])body['clear_'+id.replaceAll('-','_')]=$('clear-'+id).checked;try{boot.config=await api('/api/connections',body);populateConnections();renderProviders();$('save-state').textContent='Saved on this computer · '+date(new Date().toISOString());toast('Connections saved.');refresh();}catch(e){toast(e.message);}finally{$('save-connections').disabled=false;}});
+$('connections-form').addEventListener('submit',async event=>{event.preventDefault();$('save-connections').disabled=true;const body={};for(const id of ['local-url','remote-url','hush-url','hf-auth','hf-key','hunch-key','runpod-key','remote-key'])body[id.replaceAll('-','_')]=$(id).value;const balance=$('hf-balance').value;if(balance!==(boot.config.hf_balance==null?'':String(boot.config.hf_balance)))body.hf_balance=balance;for(const id of ['hf-key','hunch-key','runpod-key','remote-key'])body['clear_'+id.replaceAll('-','_')]=$('clear-'+id).checked;try{boot.config=await api('/api/connections',body);populateConnections();renderProviders();loadCatalog();$('save-state').textContent='Saved on this computer · '+date(new Date().toISOString());toast('Connections saved.');refresh();}catch(e){toast(e.message);}finally{$('save-connections').disabled=false;}});
 function openSetting(key){const url=boot.config[key];if(!url)return toast('Add and save this connection first.');window.open(safeURL(url),'_blank','noopener,noreferrer');}
 $('open-local').addEventListener('click',()=>openSetting('local_url'));$('open-hush').addEventListener('click',()=>openSetting('hush_url'));
 $('load-models').addEventListener('click',async()=>{$('load-models').disabled=true;$('installed-models').textContent='Reading installed models…';try{const models=await api('/api/models?provider=local');$('installed-models').innerHTML=models.length?models.map(m=>`<p>${esc(m.name)} <small>· ${esc(m.folder)}</small></p>`).join(''):'No checkpoints, diffusion models or LoRAs are visible to the active server. Add models in ComfyUI or configure its model paths.';}catch(e){$('installed-models').textContent=e.message;}finally{$('load-models').disabled=false;}});
-async function init(){try{boot=await api('/api/bootstrap');jobs=boot.jobs;$('model').innerHTML=boot.models.map(m=>`<option value="${m.id}">${m.name} · ${m.kind==='video'?'Video':'Image'}</option>`).join('');populateConnections();renderModelFields();renderJobs();providerChanged();page(location.hash.slice(1)||'create');refresh();setInterval(async()=>{try{jobs=await api('/api/jobs');renderJobs();}catch{/* Preserve last known jobs on a transient failure. */}},12000);setInterval(refresh,60000);}catch(e){$('sync-label').textContent='Server unavailable';toast(e.message);$('generate').disabled=true;}}
+async function init() {
+  try {
+    boot = await api('/api/bootstrap');
+    jobs = boot.jobs;
+    populateConnections();
+    populateModelPicker();
+    renderJobs();
+    providerChanged();
+    page(location.hash.slice(1) || 'create');
+    loadCatalog();
+    refresh();
+    setInterval(async () => {
+      try { jobs = await api('/api/jobs'); renderJobs(); }
+      catch { /* Preserve last known jobs on a transient failure. */ }
+    }, 12000);
+    setInterval(refresh, 60000);
+  } catch (error) {
+    $('sync-label').textContent = 'Server unavailable';
+    toast(error.message);
+    $('generate').disabled = true;
+  }
+}
 function renderMarketingBrief() {
   const related = marketingBrief ? jobs.filter(job => job.campaign?.id === marketingBrief.id) : [];
   const counts = Object.keys(names).map(provider => {

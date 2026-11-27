@@ -32,6 +32,7 @@ DEFAULTS = {'local_url': 'http://127.0.0.1:8188', 'remote_url': '', 'hush_url': 
 RUNPOD_IMAGE_ENDPOINT = 'https://api.runpod.ai/v2/black-forest-labs-flux-1-schnell'
 HUNCH_HIGGSFIELD_ENDPOINT = 'https://www.higgslaunch.com/api/integrations/vico/higgsfield'
 RUNPOD_IMAGE_SIZES = {'1:1': (1024, 1024), '4:3': (1024, 768), '3:4': (768, 1024), '16:9': (1024, 576), '9:16': (576, 1024)}
+RUNPOD_SCHNELL_USD_PER_MEGAPIXEL = 0.0024
 RUNPOD_JOB_STATES = {'IN_QUEUE': 'queued', 'IN_PROGRESS': 'running', 'COMPLETED': 'completed', 'FAILED': 'failed', 'CANCELLED': 'canceled', 'CANCELED': 'canceled', 'TIMED_OUT': 'failed'}
 COMFY_PROVIDERS = {'local', 'runpod'}
 MODELS = [
@@ -174,6 +175,16 @@ def hunch_headers():
         raise ValueError('Save the HUNCH bridge token in Connections.')
     return {'Authorization': 'Bearer ' + token}
 
+def hunch_catalog():
+    return remote(HUNCH_HIGGSFIELD_ENDPOINT, {'operation': 'catalog'}, hunch_headers(), timeout=20)
+
+def hunch_model_input(body):
+    model = body.get('model')
+    payload = body.get('hf_input')
+    if not isinstance(model, str) or not re.fullmatch(r'[A-Za-z0-9./_-]{1,180}', model) or not isinstance(payload, dict):
+        raise ValueError('Choose a Higgsfield model and complete its settings.')
+    return {'model': model, 'input': payload}
+
 def runpod_serverless_headers():
     credential = key('runpod_key')
     if not credential:
@@ -277,15 +288,20 @@ def prepare_workflow(body):
 def estimate(body):
     if body.get('provider') != 'higgsfield':
         raise ValueError('Live estimates are available for Higgsfield.')
-    model, payload = hf_payload(body)
-    if key('hunch_key'):
-        result = remote(HUNCH_HIGGSFIELD_ENDPOINT, {'operation': 'estimate', 'model': model['id'], 'input': payload}, hunch_headers(), timeout=25)
+    if 'hf_input' in body:
+        data = hunch_model_input(body)
+        result = remote(HUNCH_HIGGSFIELD_ENDPOINT, {'operation': 'estimate', **data}, hunch_headers(), timeout=25)
     else:
-        result = remote('https://api.higgsfield.ai/estimate/' + model['path'], payload, hf_headers())
+        model, payload = hf_payload(body)
+        if key('hunch_key'):
+            request = {'operation': 'estimate', 'model': model['id'], 'input': payload}
+            result = remote(HUNCH_HIGGSFIELD_ENDPOINT, request, hunch_headers(), timeout=25)
+        else:
+            result = remote('https://api.higgsfield.ai/estimate/' + model['path'], payload, hf_headers())
     usd = float(result['usd'])
     if not math.isfinite(usd) or usd < 0:
         raise ValueError('Provider returned an invalid estimate.')
-    return {'usd': usd, 'checked': now()}
+    return {'usd': usd, 'checked': now()} | ({'quote': result['quote']} if isinstance(result.get('quote'), dict) else {})
 
 def submit(body):
     provider = body.get('provider')
@@ -303,27 +319,41 @@ def submit(body):
             raise ValueError('Invalid DistroNow brief title.')
         if provider in COMFY_PROVIDERS and not body.get('prompt_node'):
             raise ValueError('Choose the ComfyUI text node for the imported brief.')
-        if not job['prompt'].strip():
+        if not job['prompt'].strip() and 'hf_input' not in body:
             raise ValueError('Enter a campaign prompt.')
         job['campaign'] = {'id': brief_id, 'title': title.strip()}
     if provider == 'higgsfield':
-        model, payload = hf_payload(body)
-        if key('hunch_key'):
+        if 'hf_input' in body:
+            data = hunch_model_input(body)
+            price = body.get('quote')
+            if body.get('confirmed') is not True or not isinstance(price, dict):
+                raise ValueError('Check and confirm the live estimate before generating.')
+            if type(price.get('expires')) is not int or price['expires'] <= time.time():
+                raise ValueError('The live estimate expired. Check it again before generating.')
+            headers = hunch_headers()
+            url = HUNCH_HIGGSFIELD_ENDPOINT
+            payload = {'operation': 'submit', **data, 'confirmed': True, 'quote': price}
+            job.update(hf_connection='hunch', model=str(body.get('model_label') or data['model'])[:150],
+                       estimate_usd=price.get('usd'))
+        elif key('hunch_key'):
+            model, payload = hf_payload(body)
             if body.get('confirmed') is not True:
                 raise ValueError('Confirm the paid Higgsfield generation first.')
             headers = hunch_headers()
             url = HUNCH_HIGGSFIELD_ENDPOINT
             payload = {'operation': 'submit', 'model': model['id'], 'input': payload, 'confirmed': True}
-            job['hf_connection'] = 'hunch'
+            job.update(hf_connection='hunch', model=model['name'])
         else:
+            model, payload = hf_payload(body)
             headers = hf_headers()
             url = 'https://api.higgsfield.ai/' + model['path']
-        job['model'] = model['name']
+            job['model'] = model['name']
     elif provider == 'runpod_serverless':
         payload = runpod_image_payload(body)
         headers = runpod_serverless_headers()
         url = RUNPOD_IMAGE_ENDPOINT + '/run'
         job['model'] = 'FLUX.1 Schnell'
+        job['estimate_usd'] = payload['input']['width'] * payload['input']['height'] / 1_000_000 * RUNPOD_SCHNELL_USD_PER_MEGAPIXEL
     else:
         graph = prepare_workflow(body)
         base, headers = comfy(provider)
@@ -453,7 +483,10 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         try:
             if path == '/api/bootstrap':
-                return self.send({'token': TOKEN, 'config': public_config(), 'models': MODELS, 'jobs': [public_job(j) for j in all_jobs()], 'runpod_serverless': True, 'catalog_checked': '2026-11-05'})
+                return self.send({'token': TOKEN, 'config': public_config(), 'models': MODELS, 'jobs': [public_job(j) for j in all_jobs()], 'runpod_serverless': True, 'catalog_checked': '2026-11-05',
+                                  'runpod_image_pricing': {'sizes': RUNPOD_IMAGE_SIZES, 'usd_per_megapixel': RUNPOD_SCHNELL_USD_PER_MEGAPIXEL}})
+            if path == '/api/higgsfield/catalog':
+                return self.send(hunch_catalog())
             if path == '/api/status':
                 return self.send(status())
             if path == '/api/jobs':
