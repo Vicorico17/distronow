@@ -6,6 +6,7 @@
 
 .model-toolbar{max-width:560px;margin-bottom:18px}
 .model-toolbar label>span{display:block;color:var(--muted);font-size:12px;margin-bottom:8px}
+.model-filter>span{display:block;color:var(--muted);font-size:12px;margin-bottom:8px}
 .model-operations{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
 .model-operations button{padding:8px 12px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:inherit;font-size:12px}
 .model-operations button:hover,.model-operations button[aria-pressed="true"]{border-color:#728b68;background:#34442d;color:#e2f2d9}
@@ -17,6 +18,9 @@
 .model-group>p{color:var(--muted);font-size:12px;margin-bottom:14px}
 .model-library{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:14px}
 .model-card{display:grid;align-content:start;grid-template-rows:auto auto auto 1fr auto;gap:12px;min-height:190px}
+.model-card-top{display:flex;align-items:center;gap:8px}
+.model-card-top .engine-icon{flex:none}
+.model-location{font-size:11px;color:#c4cdc1;line-height:1.4}
 .model-card h3{font-size:15px;line-height:1.4;overflow-wrap:anywhere}
 .model-card small{color:var(--mint);font-size:12px}
 .model-card p{font-size:12px;line-height:1.5}
@@ -26,4 +30,12 @@
 #optional-fields{margin-top:14px}
 #catalog-fields textarea{min-height:76px}
 #creative-template{min-width:0}
+.storyboard-settings{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:18px}
+.storyboard-settings .field{margin:0}
+.storyboard-shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px;margin-bottom:18px}
+.storyboard-shot-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.storyboard-shot-heading h2{font-size:16px}
+.storyboard-shot textarea{min-height:70px}
+#storyboard-save{color:var(--muted)}
 @media(max-width:560px){.model-library{grid-template-columns:1fr}}
+@media(max-width:680px){.storyboard-settings{grid-template-columns:1fr}}

@@ -55,11 +55,23 @@
    </div>
   </section>
   <section id="page-models" class="page" hidden>
-    <div class="page-heading"><div><h1>Higgsfield models</h1><p>Choose what you have and what you want to make.</p></div><a class="secondary" href="https://open.higgsfield.ai/pricing" target="_blank" rel="noopener noreferrer">Provider price list ↗</a></div>
+    <div class="page-heading"><div><h1>Models and workflows</h1><p>Choose an operation and where to run it.</p></div><button class="secondary" data-go="connections">Manage connections</button></div>
     <div class="model-toolbar"><label for="model-search"><span>Search models</span><input id="model-search" type="search" placeholder="Model name or operation"></label></div>
+    <div class="model-filter"><span>Run on</span><div id="model-runtimes" class="model-operations" role="group" aria-label="Filter by provider"></div></div>
+    <div class="model-filter"><span>Operation</span>
     <div id="model-operations" class="model-operations" role="group" aria-label="Filter by input and output"></div>
+    </div>
     <p id="catalog-status" class="catalog-status" role="status"></p>
     <div id="model-library"></div>
+  </section>
+  <section id="page-storyboard" class="page" hidden>
+    <div class="page-heading"><div><h1>Storyboard</h1><p>Plan your shots, then send individual frames or clips to Create.</p></div><button class="secondary" data-go="models">Browse models</button></div>
+    <section class="panel storyboard-settings" aria-label="Storyboard settings">
+      <div class="field"><label for="storyboard-title">Storyboard title</label><input id="storyboard-title" type="text" maxlength="120" placeholder="Product launch"></div>
+      <div class="field"><label for="storyboard-provider">Generate shots with</label><select id="storyboard-provider"><option value="higgsfield">HUNCH · Higgsfield</option><option value="local">Local · ComfyUI</option><option value="runpod_serverless">Runpod · FLUX.1 Schnell</option><option value="runpod">Runpod · ComfyUI Pod</option></select><small id="storyboard-provider-help"></small></div>
+    </section>
+    <div id="storyboard-shots" class="storyboard-shots"></div>
+    <div class="model-actions"><button class="secondary" id="storyboard-add" type="button">Add shot</button><small id="storyboard-save" role="status"></small></div>
   </section>
   <section id="page-jobs" class="page" hidden><div class="page-heading"><div><div class="eyebrow">FROM IDEA TO OUTPUT</div><h1>Your generations</h1><p>Jobs submitted from this studio. Updated automatically.</p></div><select id="job-filter" aria-label="Filter generations"><option value="all">All statuses</option><option value="active">In progress</option><option value="completed">Completed</option><option value="failed">Needs attention</option></select></div><div id="jobs-list"></div></section>
   <section id="page-gallery" class="page" hidden><div class="page-heading"><div><div class="eyebrow">MADE IN YOUR STUDIO</div><h1>Your library</h1><p>Completed outputs. Download cloud files before their provider links expire.</p></div><button class="secondary" data-go="create">+ New generation</button></div><div id="gallery" class="gallery"></div></section>

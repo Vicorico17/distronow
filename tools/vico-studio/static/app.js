@@ -12,6 +12,19 @@ let boot, health, workflow, workflowName='', jobs=[], submitting=false, refreshi
 let catalog = null;
 let catalogError = '';
 let modelOperation = 'all';
+let modelRuntime = 'all';
+const modelRuntimes = [
+  { id: 'local', label: 'Local' },
+  { id: 'hunch', label: 'HUNCH' },
+  { id: 'runpod', label: 'Runpod' },
+  { id: 'direct', label: 'Higgsfield API' },
+];
+const executionOptions = [
+  { id: 'local-comfy', name: 'Local ComfyUI workflow', kind: 'workflow', operation: 'workflows', runtimes: ['local'], provider: 'local', location: 'Local · ComfyUI', description: 'Import a workflow that uses the models installed on your computer.', price: 'Local compute' },
+  { id: 'runpod-comfy', name: 'Runpod ComfyUI workflow', kind: 'workflow', operation: 'workflows', runtimes: ['runpod'], provider: 'runpod', location: 'Runpod · GPU Pod', description: 'Import a workflow for the ComfyUI server and models on your running pod.', price: 'Pod hourly rate' },
+  { id: 'runpod-flux', name: 'FLUX.1 Schnell', kind: 'image', operation: 'text-image', runtimes: ['runpod'], provider: 'runpod_serverless', location: 'Runpod · Serverless', description: 'Generate one image from a text prompt.', price: '$0.0024 / megapixel', docs: 'https://www.runpod.io/models/black-forest-labs-flux-1-schnell' },
+  { id: 'storyboard', name: 'Storyboard', kind: 'workflow', operation: 'workflows', runtimes: ['local', 'hunch', 'runpod'], location: 'Local editor · Generate with Local, HUNCH, or Runpod', description: 'Arrange shots and send stills or clips to Create.', price: 'Free to plan' },
+];
 const modelOperations = [
   { id: 'text-image', label: 'Text to Image', detail: 'Create a new image from a written prompt.' },
   { id: 'image-image', label: 'Image to Image', detail: 'Edit, restyle, or create variations from an existing image.' },
@@ -25,6 +38,7 @@ const modelOperations = [
 ];
 let liveEstimate = null;
 let expiryTimer;
+let preparedShot = '';
 const templates = [
   { id: 'product', title: 'Product photo', endpoint: 'higgsfield-ai/soul/v2/standard', fallback: 'soul2', settings: { aspect_ratio: '1:1', resolution: '720p' }, prompt: 'Square product photo of [product] on a warm ivory surface. Soft window lighting, natural shadow, clean background, sharp product details. Leave space for the headline.' },
   { id: 'social', title: 'Portrait social ad', endpoint: 'higgsfield-ai/soul/v2/standard', fallback: 'soul2', settings: { aspect_ratio: '9:16', resolution: '720p' }, prompt: 'Vertical editorial ad for [product] aimed at [audience]. Show the product in use, with a bold focal point and clear space for copy. Use [brand colors] and natural lighting.' },
@@ -41,7 +55,7 @@ let marketingBrief = null;
 const active = j => ['submitting','queued','running','in_progress'].includes(j.status);
 function toast(message){$('toast').textContent=message;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,6500);}
 async function api(path,body){const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json','X-Studio-Token':boot.token},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw new Error(data.error||'Request failed');return data;}
-function page(name){if(!$('page-'+name))name='create';document.querySelectorAll('.page').forEach(p=>p.hidden=p.id!=='page-'+name);document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));$('page-label').textContent={create:'Create',models:'Models',jobs:'Generations',gallery:'Library',balances:'Balances & usage',connections:'Connections'}[name];history.replaceState(null,'','#'+name);}
+function page(name){if(!$('page-'+name))name='create';document.querySelectorAll('.page').forEach(p=>p.hidden=p.id!=='page-'+name);document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name||name==='storyboard'&&b.dataset.page==='models'));$('page-label').textContent={create:'Create',models:'Models',storyboard:'Storyboard',jobs:'Generations',gallery:'Library',balances:'Balances & usage',connections:'Connections'}[name];history.replaceState(null,'','#'+name);}
 function badge(state,label){return `<span class="badge ${esc(state)}">${esc(label||state.replaceAll('_',' '))}</span>`;}
 function renderProviders(){const cfg=boot.config;const local=health?.local;const rp=health?.runpod;const cloud=health?.remote;const hf=cfg.hunch_key_saved||cfg.hf_key_saved;const rows=[
  {id:'local',letter:'C',color:'mint',name:'ComfyUI Local',state:local?.state||'checking',label:local?.state==='online'?'Connected':local?.state==='offline'?'Offline':'Checking',value:local?.state==='online'?(local.gpu?.match(/RTX\s+\d+[^:]*/)?.[0]?.trim()||'GPU connected'):'Your computer',unit:local?.vram_total?`${(local.vram_total/2**30).toFixed(0)} GB`:'',sub:local?.state==='online'?`${local.running} running · ${local.pending} queued · ComfyUI ${local.version}`:'Start ComfyUI to connect'},
@@ -202,6 +216,7 @@ function updateReady() {
   if (provider === 'runpod_serverless' && !boot.runpod_serverless) reason = 'Restart Vico Studio to enable Runpod Serverless.';
   if (usesComfy(provider) && !workflow) reason = 'Import an API-format workflow to get started.';
   if (usesComfy(provider) && workflow && marketingBrief && !$('prompt-node').value) reason = 'Choose the text node for the campaign prompt.';
+  if (usesComfy(provider) && workflow && preparedShot && $('prompt').value === preparedShot && !$('prompt-node').value) reason = 'Choose the text node for the storyboard shot.';
   if (provider === 'runpod' && !boot.config.remote_url) reason = 'Add a running pod’s ComfyUI URL in Connections.';
   if (provider === 'local' && health?.local.state === 'offline') reason = 'Your local ComfyUI is offline. Start it, then refresh.';
   if (provider === 'runpod' && boot.config.remote_url && health?.remote.state === 'offline') reason = 'The pod’s ComfyUI endpoint is offline. Check Connections.';
@@ -233,6 +248,7 @@ function generationBody() {
 }
 
 function operationsFor(model) {
+  if (model.operation) return [model.operation];
   const path = model.endpoint || '';
   if (model.kind === '3d') return ['image-3d'];
   if (/\/(?:ai-influencer|ads-studio|finalize-draft)(?:\/|$)/.test(path)) return ['workflows'];
@@ -249,19 +265,24 @@ function operationsFor(model) {
 
 function modelCard(model) {
     const required = Object.entries(model.fields || {}).filter(([, field]) => field.required).map(([name]) => fieldLabel(name));
-    return `<article class="panel model-card"><span class="engine-icon ${model.kind === 'video' ? 'lavender' : 'mint'}">${model.kind === 'video' ? '▶' : '▧'}</span>
+    const price = model.price ? (model.provider || model.id === 'storyboard' || model.price.startsWith('720p test:') ? model.price : 'Published · ' + model.price) : 'Check live estimate';
+    const open = model.id === 'storyboard' ? '<button class="secondary" data-go="storyboard">Open storyboard</button>'
+      : model.provider ? `<button class="secondary" data-open-engine="${esc(model.provider)}">Open in Create</button>`
+      : `<button class="secondary" data-use-model="${esc(model.endpoint || model.id)}">Use model</button>`;
+    const icon = model.kind === 'video' ? '▶' : model.kind === 'workflow' ? '≋' : '▧';
+    return `<article class="panel model-card"><div class="model-card-top"><span class="engine-icon ${model.kind === 'video' ? 'lavender' : 'mint'}" aria-hidden="true">${icon}</span><span class="model-location">${esc(model.location)}</span></div>
       <h3>${esc(modelLabel(model))}</h3>
-      <small>${esc(model.price ? (model.price.startsWith('720p test:') ? model.price : 'Published · ' + model.price) : 'Check live estimate')}</small>
+      <small>${esc(price)}</small>
       <p>${esc(required.length ? 'Required · ' + required.join(', ') : model.description || 'Model settings in Create')}</p>
-      <div class="model-actions"><button class="secondary" data-use-model="${esc(model.endpoint || model.id)}">Use model</button>
+      <div class="model-actions">${open}
       ${model.docs ? `<a href="${esc(safeURL(model.docs))}" target="_blank" rel="noopener noreferrer">Setup ↗</a>` : ''}</div></article>`;
 }
 
 function modelGroup(group, models, connectedCount) {
   const cards = models.map(modelCard);
-  if (group.id === 'workflows' && !$('model-search').value.trim()) {
+  if (group.id === 'workflows' && (modelRuntime === 'all' || modelRuntime === 'hunch') && !$('model-search').value.trim()) {
     for (const model of catalog?.unavailable || []) {
-      cards.push(`<article class="panel model-card"><h3>${esc(model.name)}</h3><p>Uses a separate setup workflow.</p><div class="model-actions"><a href="${esc(safeURL(model.docs))}" target="_blank" rel="noopener noreferrer">Setup ↗</a></div></article>`);
+      cards.push(`<article class="panel model-card"><div class="model-location">Higgsfield · Separate setup</div><h3>${esc(model.name)}</h3><p>Uses a separate setup workflow.</p><div class="model-actions"><a href="${esc(safeURL(model.docs))}" target="_blank" rel="noopener noreferrer">Setup ↗</a></div></article>`);
     }
   }
   const empty = group.id === 'image-3d' && !connectedCount
@@ -272,32 +293,47 @@ function modelGroup(group, models, connectedCount) {
     ${cards.length ? `<div class="model-library">${cards.join('')}</div>` : `<p class="panel model-empty">${empty}</p>`}</section>`;
 }
 
-function renderCatalog() {
-  const models = catalog?.models || boot.models;
-  const search = $('model-search').value.trim().toLowerCase();
-  const indexed = models.map(model => ({ model, operations: operationsFor(model) }));
-  const matches = indexed.filter(({ model, operations }) => [model.name, model.endpoint || '', ...modelOperations
-    .filter(group => operations.includes(group.id)).map(group => group.label)]
-    .some(value => value.toLowerCase().includes(search)));
-  const groups = new Map(modelOperations.map(group => [group.id, matches.filter(item => item.operations.includes(group.id))]));
-  const visible = modelOperation === 'all' ? matches : groups.get(modelOperation);
-  $('catalog-status').textContent = catalog ? visible.length + ' of ' + models.length + ' model operations'
-    : catalogError || 'Connect HUNCH in Connections for the full catalog.';
-  const filters = [{ id: 'all', label: 'All', count: matches.length }, ...modelOperations.map(group => ({
-    ...group, count: groups.get(group.id).length,
-  }))];
-  for (const filter of filters) {
-    let button = $('operation-' + filter.id);
+function updateModelFilter(container, values, selected, attribute) {
+  for (const filter of values) {
+    let button = $(attribute + '-' + filter.id);
     if (!button) {
       button = document.createElement('button');
       button.type = 'button';
-      button.id = 'operation-' + filter.id;
-      button.dataset.modelOperation = filter.id;
-      $('model-operations').append(button);
+      button.id = attribute + '-' + filter.id;
+      button.dataset[attribute] = filter.id;
+      $(container).append(button);
     }
-    button.setAttribute('aria-pressed', String(filter.id === modelOperation));
+    button.setAttribute('aria-pressed', String(filter.id === selected));
     button.textContent = filter.label + ' (' + filter.count + ')';
   }
+}
+
+function renderCatalog() {
+  const direct = !boot.config.hunch_key_saved && boot.config.hf_key_saved;
+  if (!direct && modelRuntime === 'direct') modelRuntime = 'all';
+  if (!direct) $('runtime-direct')?.remove();
+  const location = direct ? 'Higgsfield · Direct API' : boot.config.hunch_key_saved ? 'HUNCH · Serverless' : 'HUNCH · Setup required';
+  const cloudModels = (catalog?.models || boot.models).map(model => ({ ...model, location, runtimes: [direct ? 'direct' : 'hunch'] }));
+  const models = [...cloudModels, ...executionOptions];
+  const search = $('model-search').value.trim().toLowerCase();
+  const indexed = models.map(model => ({ model, operations: operationsFor(model) }));
+  const searchResults = indexed.filter(({ model, operations }) => [model.name, model.endpoint || '', model.location, ...modelOperations
+    .filter(group => operations.includes(group.id)).map(group => group.label)]
+    .some(value => value.toLowerCase().includes(search)));
+  const matches = searchResults.filter(({ model }) => modelRuntime === 'all' || model.runtimes.includes(modelRuntime));
+  const groups = new Map(modelOperations.map(group => [group.id, matches.filter(item => item.operations.includes(group.id))]));
+  const visible = modelOperation === 'all' ? matches : groups.get(modelOperation);
+  const status = visible.length + ' matching ' + (visible.length === 1 ? 'option' : 'options');
+  $('catalog-status').textContent = catalog || (modelRuntime !== 'all' && modelRuntime !== 'hunch') ? status
+    : status + ' · ' + (catalogError || 'Connect HUNCH for the full Higgsfield catalog.');
+  const runtimes = modelRuntimes.filter(runtime => runtime.id !== 'direct' || direct);
+  updateModelFilter('model-runtimes', [{ id: 'all', label: 'All providers', count: searchResults.length }, ...runtimes.map(runtime => ({
+    ...runtime, count: searchResults.filter(({ model }) => model.runtimes.includes(runtime.id)).length,
+  }))], modelRuntime, 'runtime');
+  const filters = [{ id: 'all', label: 'All', count: matches.length }, ...modelOperations.map(group => ({
+    ...group, count: groups.get(group.id).length,
+  }))];
+  updateModelFilter('model-operations', filters, modelOperation, 'operation');
   const sections = modelOperations.filter(group => modelOperation !== 'all' ? group.id === modelOperation
     : groups.get(group.id).length || (!search && group.id === 'image-3d'));
   $('model-library').innerHTML = sections.map(group => modelGroup(group, groups.get(group.id).map(item => item.model),
@@ -352,14 +388,149 @@ function selectStudioModel(id) {
   page('create');
 }
 
+const storyboardKey = 'vico-studio-storyboard-v1';
+const blankShot = () => ({ title: '', visual: '', motion: '' });
+let storyboard = { title: '', provider: 'higgsfield', shots: [blankShot()] };
+
+function loadStoryboard() {
+  try {
+    const draft = JSON.parse(localStorage.getItem(storyboardKey) || 'null');
+    if (draft && Array.isArray(draft.shots) && draft.shots.length) {
+      storyboard = {
+        title: typeof draft.title === 'string' ? draft.title : '',
+        provider: Object.hasOwn(names, draft.provider) ? draft.provider : 'higgsfield',
+        shots: draft.shots.map(shot => ({
+          title: typeof shot?.title === 'string' ? shot.title : '',
+          visual: typeof shot?.visual === 'string' ? shot.visual : '',
+          motion: typeof shot?.motion === 'string' ? shot.motion : '',
+        })),
+      };
+    }
+  } catch { /* Keep the draft editable if browser storage is unavailable. */ }
+  $('storyboard-title').value = storyboard.title;
+  const config = boot.config;
+  $('storyboard-provider').options[0].textContent = !config.hunch_key_saved && config.hf_key_saved ? 'Higgsfield · Direct API' : 'HUNCH · Higgsfield';
+  $('storyboard-provider').value = storyboard.provider;
+  renderStoryboard();
+}
+
+function saveStoryboard() {
+  try {
+    localStorage.setItem(storyboardKey, JSON.stringify(storyboard));
+    $('storyboard-save').textContent = 'Saved in this browser';
+  } catch {
+    $('storyboard-save').textContent = 'Browser storage unavailable. Keep this tab open to retain your draft.';
+  }
+}
+
+function renderStoryboard() {
+  const providerHints = {
+    higgsfield: 'Uses Soul 2 for stills and Kling 4.0 Flash for clips. Check the live estimate in Create.',
+    local: 'Use a local ComfyUI workflow with an editable prompt node.',
+    runpod_serverless: 'FLUX.1 Schnell creates still images. Review the estimate in Create.',
+    runpod: 'Use a workflow on your Runpod ComfyUI server with an editable prompt node.',
+  };
+  $('storyboard-provider-help').textContent = providerHints[storyboard.provider];
+  $('storyboard-shots').innerHTML = storyboard.shots.map((shot, index) => `
+    <article class="panel storyboard-shot" data-shot="${index}">
+      <div class="storyboard-shot-heading"><h2>Shot ${index + 1}</h2><div class="model-actions">
+        <button type="button" class="text-button" data-shot-action="up" ${index === 0 ? 'disabled' : ''}>Move up</button>
+        <button type="button" class="text-button" data-shot-action="down" ${index === storyboard.shots.length - 1 ? 'disabled' : ''}>Move down</button>
+        <button type="button" class="text-button" data-shot-action="remove" ${storyboard.shots.length === 1 ? 'disabled' : ''}>Remove</button>
+      </div></div>
+      <div class="field"><label for="shot-title-${index}">Shot title</label><input id="shot-title-${index}" data-shot-field="title" maxlength="120" value="${esc(shot.title)}"></div>
+      <div class="field"><label for="shot-visual-${index}">What’s in the frame?</label><textarea id="shot-visual-${index}" data-shot-field="visual" rows="3" maxlength="15000" placeholder="Wide product shot in a bright studio">${esc(shot.visual)}</textarea></div>
+      <div class="field"><label for="shot-motion-${index}">Motion and camera <span>For clips</span></label><textarea id="shot-motion-${index}" data-shot-field="motion" rows="2" maxlength="4800" placeholder="Slow push-in while the product turns">${esc(shot.motion)}</textarea></div>
+      <div class="model-actions"><button type="button" class="secondary" data-shot-action="still">Create still</button>
+        <button type="button" class="secondary" data-shot-action="clip" ${storyboard.provider === 'runpod_serverless' ? 'hidden' : ''}>Create clip</button></div>
+    </article>`).join('');
+}
+
+function prepareShot(shot, clip) {
+  const visual = shot.visual.trim();
+  if (!visual) { toast('Describe what’s in the frame first.'); return; }
+  const provider = storyboard.provider;
+  if (provider === 'higgsfield') {
+    const endpoint = clip ? 'kling-video/v4.0-flash/text-to-video' : 'higgsfield-ai/soul/v2/standard';
+    const model = catalog?.models.some(item => item.endpoint === endpoint) ? endpoint : clip ? 'kling4flash' : 'soul2';
+    selectStudioModel(model);
+    if (clip) {
+      const duration = currentModel() ? $('model-field-duration') : $('duration');
+      if (duration) duration.value = '3';
+    }
+  } else {
+    $('provider').value = provider;
+    providerChanged();
+    page('create');
+  }
+  preparedShot = [visual, clip && shot.motion.trim()].filter(Boolean).join('\n');
+  $('prompt').value = preparedShot;
+  resetEstimate();
+  $('prompt').focus();
+  if (usesComfy(provider) && !$('prompt-node').value) toast('Select the workflow text node to use this shot prompt.');
+}
+
+$('storyboard-title').addEventListener('input', event => {
+  storyboard.title = event.target.value;
+  saveStoryboard();
+});
+$('storyboard-provider').addEventListener('change', event => {
+  storyboard.provider = event.target.value;
+  saveStoryboard();
+  renderStoryboard();
+});
+$('storyboard-add').addEventListener('click', () => {
+  storyboard.shots.push(blankShot());
+  saveStoryboard();
+  renderStoryboard();
+  $('shot-title-' + (storyboard.shots.length - 1)).focus();
+});
+$('storyboard-shots').addEventListener('input', event => {
+  const field = event.target.dataset.shotField;
+  if (!field) return;
+  const shot = storyboard.shots[event.target.closest('[data-shot]').dataset.shot];
+  shot[field] = event.target.value;
+  saveStoryboard();
+});
+$('storyboard-shots').addEventListener('click', event => {
+  const button = event.target.closest('[data-shot-action]');
+  if (!button) return;
+  const action = button.dataset.shotAction;
+  const index = Number(button.closest('[data-shot]').dataset.shot);
+  if (action === 'still' || action === 'clip') {
+    prepareShot(storyboard.shots[index], action === 'clip');
+    return;
+  }
+  if (action === 'remove') storyboard.shots.splice(index, 1);
+  else {
+    const next = index + (action === 'up' ? -1 : 1);
+    [storyboard.shots[index], storyboard.shots[next]] = [storyboard.shots[next], storyboard.shots[index]];
+  }
+  saveStoryboard();
+  renderStoryboard();
+});
+
 $('model-search').addEventListener('input', () => { if (boot) renderCatalog(); });
 $('model-operations').addEventListener('click', event => {
-  const button = event.target.closest('[data-model-operation]');
+  const button = event.target.closest('[data-operation]');
   if (!button || !boot) return;
-  modelOperation = button.dataset.modelOperation;
+  modelOperation = button.dataset.operation;
+  renderCatalog();
+});
+$('model-runtimes').addEventListener('click', event => {
+  const button = event.target.closest('[data-runtime]');
+  if (!button || !boot) return;
+  modelRuntime = button.dataset.runtime;
   renderCatalog();
 });
 $('model-library').addEventListener('click', event => {
+  const engine = event.target.closest('[data-open-engine]')?.dataset.openEngine;
+  if (engine) {
+    $('provider').value = engine;
+    providerChanged();
+    page('create');
+    return;
+  }
   const button = event.target.closest('[data-use-model]');
   if (!button) return;
   const group = button.closest('[data-operation-group]').dataset.operationGroup;
@@ -393,7 +564,7 @@ $('apply-template').addEventListener('click', () => {
 });
 document.addEventListener('click',event=>{const nav=event.target.closest('[data-page],[data-go]');if(nav)page(nav.dataset.page||nav.dataset.go);const provider=event.target.closest('[data-provider]');if(provider){$('provider').value=provider.dataset.provider;providerChanged();}const reuse=event.target.closest('[data-reuse]');if(reuse){const job=jobs.find(j=>j.id===reuse.dataset.reuse);$('prompt').value=job.prompt;marketingBrief=job.campaign||null;$('marketing-brief').value='';renderMarketingBrief();resetEstimate();updateReady();page('create');toast('Prompt copied. Choose your provider and workflow before running.');}});
 $('provider').addEventListener('change',providerChanged);$('model').addEventListener('change',renderModelFields);['prompt','ratio','resolution','duration'].forEach(id=>$(id).addEventListener('input',resetEstimate));$('job-filter').addEventListener('change',renderJobs);$('refresh').addEventListener('click',refresh);
-$('prompt-node').addEventListener('change',()=>{$('prompt-help').textContent=$('prompt-node').value?'Replaces only the selected text node':'Optional note; workflow inputs stay unchanged';if($('prompt-node').value&&!marketingBrief)$('prompt').value=workflow[$('prompt-node').value].inputs.text;updateReady();});
+$('prompt-node').addEventListener('change',()=>{$('prompt-help').textContent=$('prompt-node').value?'Replaces only the selected text node':'Optional note; workflow inputs stay unchanged';if($('prompt-node').value&&!marketingBrief&&(!preparedShot||$('prompt').value!==preparedShot))$('prompt').value=workflow[$('prompt-node').value].inputs.text;updateReady();});
 function loadWorkflow(graph, name) {
   if (!graph || Array.isArray(graph) || graph.nodes || !Object.keys(graph).length || !Object.values(graph).every(node => node && typeof node.class_type === 'string' && node.inputs && typeof node.inputs === 'object')) {
     throw new Error('Choose the API-format workflow exported by ComfyUI.');
@@ -545,6 +716,7 @@ async function init() {
     boot = await api('/api/bootstrap');
     jobs = boot.jobs;
     populateConnections();
+    loadStoryboard();
     populateModelPicker();
     renderJobs();
     providerChanged();
