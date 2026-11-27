@@ -7,6 +7,8 @@ $studioProcess = $null
 
 Push-Location $projectRoot
 try {
+    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if ($userPath) { $env:Path = "$env:Path;$userPath" }
     $npm = Get-Command npm.cmd -ErrorAction SilentlyContinue
     $supabase = Get-Command supabase -ErrorAction SilentlyContinue
     $docker = Get-Command docker -ErrorAction SilentlyContinue
@@ -16,6 +18,10 @@ try {
 
     & $docker.Source info --format '{{.ServerVersion}}' | Out-Null
     if ($LASTEXITCODE) { throw 'Start your Docker runtime, then retry.' }
+    if (-not $env:DOCKER_HOST) {
+        $dockerEndpoint = & $docker.Source context inspect --format '{{.Endpoints.docker.Host}}'
+        if ($LASTEXITCODE -eq 0 -and $dockerEndpoint -match '^npipe:') { $env:DOCKER_HOST = $dockerEndpoint.Trim() }
+    }
     if (-not (Test-Path 'supabase/config.toml') -and -not (Test-Path 'supabase/config.jsonc')) {
         & $supabase.Source init
         if ($LASTEXITCODE) { throw 'Could not initialize local Supabase.' }
