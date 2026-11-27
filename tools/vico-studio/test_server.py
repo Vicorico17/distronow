@@ -97,6 +97,22 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(result['outputs'][0]['kind'], 'video')
         self.assertEqual(result['status'], 'completed')
 
+    def test_hunch_bridge_estimate_confirm_submit_and_poll(self):
+        token = 'a' * 43
+        body = {'provider': 'higgsfield', 'model': 'soul2', 'prompt': 'A forest', 'resolution': '720p', 'ratio': '1:1'}
+        replies = [{'usd': .004}, {'request_id': 'signed-ref'}, {'status': 'completed', 'images': [{'url': 'https://example.com/image.png'}]}]
+        with patch.dict(os.environ, {'HUNCH_VICO_BRIDGE_TOKEN': token}), patch.object(s, 'remote', side_effect=replies) as request:
+            self.assertEqual(s.estimate(body)['usd'], .004)
+            with self.assertRaisesRegex(ValueError, 'Confirm'):
+                s.submit(body)
+            job = s.submit(body | {'confirmed': True})
+            self.assertEqual(job['hf_connection'], 'hunch')
+            self.assertEqual(s.refresh_job(job)['status'], 'completed')
+        self.assertEqual([c.args[0] for c in request.call_args_list], [s.HUNCH_HIGGSFIELD_ENDPOINT] * 3)
+        self.assertEqual([c.args[1]['operation'] for c in request.call_args_list], ['estimate', 'submit', 'status'])
+        self.assertEqual(request.call_args.args[1]['request_id'], 'signed-ref')
+        self.assertEqual(request.call_args.args[2], {'Authorization': 'Bearer ' + token})
+
     def test_runpod_real_values_not_defaults(self):
         with patch.object(s, 'key', return_value='test'), patch.object(s, 'remote', return_value={'data':{'myself':{'clientBalance':12.5,'currentSpendPerHr':.42,'pods':[]}}}):
             result = s.runpod_status()

@@ -30,6 +30,7 @@ if not re.fullmatch(r'http://127\.0\.0\.1:[1-9][0-9]{0,4}', PARENT_ORIGIN):
     PARENT_ORIGIN = ''
 DEFAULTS = {'local_url': 'http://127.0.0.1:8188', 'remote_url': '', 'hush_url': '', 'hf_auth': 'Key', 'hf_balance': None, 'hf_balance_at': None}
 RUNPOD_IMAGE_ENDPOINT = 'https://api.runpod.ai/v2/black-forest-labs-flux-1-schnell'
+HUNCH_HIGGSFIELD_ENDPOINT = 'https://www.higgslaunch.com/api/integrations/vico/higgsfield'
 RUNPOD_IMAGE_SIZES = {'1:1': (1024, 1024), '4:3': (1024, 768), '3:4': (768, 1024), '16:9': (1024, 576), '9:16': (576, 1024)}
 RUNPOD_JOB_STATES = {'IN_QUEUE': 'queued', 'IN_PROGRESS': 'running', 'COMPLETED': 'completed', 'FAILED': 'failed', 'CANCELLED': 'canceled', 'CANCELED': 'canceled', 'TIMED_OUT': 'failed'}
 COMFY_PROVIDERS = {'local', 'runpod'}
@@ -83,7 +84,7 @@ def protect(value, decrypt=False):
         ctypes.windll.kernel32.LocalFree(result.data)
 
 def key(name, config=None):
-    env = {'hf_key': 'HIGGSFIELD_API_KEY', 'runpod_key': 'RUNPOD_API_KEY', 'remote_key': 'COMFY_REMOTE_API_KEY'}[name]
+    env = {'hf_key': 'HIGGSFIELD_API_KEY', 'hunch_key': 'HUNCH_VICO_BRIDGE_TOKEN', 'runpod_key': 'RUNPOD_API_KEY', 'remote_key': 'COMFY_REMOTE_API_KEY'}[name]
     cfg = config or load_config()
     return os.environ.get(env) or (protect(cfg[name], True) if cfg.get(name) else '')
 
@@ -113,13 +114,15 @@ def update_config(body):
                 raise ValueError('Balance must be a nonnegative number.')
             cfg['hf_balance'] = None if val in ('', None) else float(val)
             cfg['hf_balance_at'] = now()
-        for field in ('hf_key', 'runpod_key', 'remote_key'):
+        for field in ('hf_key', 'hunch_key', 'runpod_key', 'remote_key'):
             if body.get('clear_' + field):
                 cfg.pop(field, None)
             elif body.get(field):
                 credential = str(body[field]).strip()
                 if '\r' in credential or '\n' in credential:
                     raise ValueError('Credential must be on one line.')
+                if field == 'hunch_key' and not re.fullmatch(r'[A-Za-z0-9_-]{43}', credential):
+                    raise ValueError('Enter a valid HUNCH bridge token.')
                 cfg[field] = protect(credential)
         temp = DATA / 'connections.tmp'
         temp.write_text(json.dumps(cfg, indent=2))
@@ -128,7 +131,7 @@ def update_config(body):
 
 def public_config():
     cfg = load_config()
-    return {k: cfg[k] for k in DEFAULTS} | {k + '_saved': bool(key(k, cfg)) for k in ('hf_key', 'runpod_key', 'remote_key')}
+    return {k: cfg[k] for k in DEFAULTS} | {k + '_saved': bool(key(k, cfg)) for k in ('hf_key', 'hunch_key', 'runpod_key', 'remote_key')}
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -164,6 +167,12 @@ def hf_headers():
     if not credential:
         raise ValueError('Connect your Higgsfield API key first.')
     return {'Authorization': cfg['hf_auth'] + ' ' + credential}
+
+def hunch_headers():
+    token = key('hunch_key')
+    if not token:
+        raise ValueError('Save the HUNCH bridge token in Connections.')
+    return {'Authorization': 'Bearer ' + token}
 
 def runpod_serverless_headers():
     credential = key('runpod_key')
@@ -269,7 +278,10 @@ def estimate(body):
     if body.get('provider') != 'higgsfield':
         raise ValueError('Live estimates are available for Higgsfield.')
     model, payload = hf_payload(body)
-    result = remote('https://api.higgsfield.ai/estimate/' + model['path'], payload, hf_headers())
+    if key('hunch_key'):
+        result = remote(HUNCH_HIGGSFIELD_ENDPOINT, {'operation': 'estimate', 'model': model['id'], 'input': payload}, hunch_headers(), timeout=25)
+    else:
+        result = remote('https://api.higgsfield.ai/estimate/' + model['path'], payload, hf_headers())
     usd = float(result['usd'])
     if not math.isfinite(usd) or usd < 0:
         raise ValueError('Provider returned an invalid estimate.')
@@ -296,8 +308,16 @@ def submit(body):
         job['campaign'] = {'id': brief_id, 'title': title.strip()}
     if provider == 'higgsfield':
         model, payload = hf_payload(body)
-        headers = hf_headers()
-        url = 'https://api.higgsfield.ai/' + model['path']
+        if key('hunch_key'):
+            if body.get('confirmed') is not True:
+                raise ValueError('Confirm the paid Higgsfield generation first.')
+            headers = hunch_headers()
+            url = HUNCH_HIGGSFIELD_ENDPOINT
+            payload = {'operation': 'submit', 'model': model['id'], 'input': payload, 'confirmed': True}
+            job['hf_connection'] = 'hunch'
+        else:
+            headers = hf_headers()
+            url = 'https://api.higgsfield.ai/' + model['path']
         job['model'] = model['name']
     elif provider == 'runpod_serverless':
         payload = runpod_image_payload(body)
@@ -336,7 +356,10 @@ def refresh_job(job):
     try:
         rid = quote(job['request_id'], safe='')
         if job['provider'] == 'higgsfield':
-            result = remote('https://api.higgsfield.ai/requests/' + rid + '/status', headers=hf_headers())
+            if job.get('hf_connection') == 'hunch':
+                result = remote(HUNCH_HIGGSFIELD_ENDPOINT, {'operation': 'status', 'request_id': job['request_id']}, hunch_headers(), timeout=25)
+            else:
+                result = remote('https://api.higgsfield.ai/requests/' + rid + '/status', headers=hf_headers())
             job['status'] = result.get('status', job['status'])
             job['outputs'] = [{'kind': 'image', 'url': x['url']} for x in result.get('images', []) if x.get('url')]
             for field in ('video', 'audio'):
