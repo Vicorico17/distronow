@@ -11,6 +11,18 @@ const engineGuides = {
 let boot, health, workflow, workflowName='', jobs=[], submitting=false, refreshing=false, toastTimer;
 let catalog = null;
 let catalogError = '';
+let modelOperation = 'all';
+const modelOperations = [
+  { id: 'text-image', label: 'Text to Image', detail: 'Create a new image from a written prompt.' },
+  { id: 'image-image', label: 'Image to Image', detail: 'Edit, restyle, or create variations from an existing image.' },
+  { id: 'text-video', label: 'Text to Video', detail: 'Generate a clip from a written prompt.' },
+  { id: 'image-video', label: 'Image to Video', detail: 'Animate an image or guide a clip with start and end frames.' },
+  { id: 'video-video', label: 'Video to Video', detail: 'Edit, extend, or restyle a source clip.' },
+  { id: 'reference-video', label: 'References to Video', detail: 'Guide a new clip with reference media. The accepted inputs depend on the model.' },
+  { id: 'motion-transfer', label: 'Motion Transfer', detail: 'Use the movement of a source clip to animate a subject or guide a replacement.' },
+  { id: 'image-3d', label: 'Image to 3D', detail: 'Create a 3D asset from an image.' },
+  { id: 'workflows', label: 'Special Workflows', detail: 'Character sheets, ad generation, and draft finalization.' },
+];
 let liveEstimate = null;
 let expiryTimer;
 const templates = [
@@ -220,36 +232,90 @@ function generationBody() {
   return body;
 }
 
-function renderCatalog() {
-  const models = catalog?.models || boot.models;
-  const filter = $('model-search').value.trim().toLowerCase();
-  const kind = $('model-kind').value;
-  const items = models.filter(model => (!kind || model.kind === kind) &&
-    [model.name, model.endpoint || ''].some(value => value.toLowerCase().includes(filter)));
-  const status = catalog ? items.length + ' of ' + models.length + ' image and video operations'
-    : catalogError || 'Connect HUNCH in Connections for the full catalog.';
-  $('catalog-status').textContent = status;
-  const cards = items.map(model => {
+function operationsFor(model) {
+  const path = model.endpoint || '';
+  if (model.kind === '3d') return ['image-3d'];
+  if (/\/(?:ai-influencer|ads-studio|finalize-draft)(?:\/|$)/.test(path)) return ['workflows'];
+  if (model.kind === 'image') {
+    if (/\/(?:edit|image-to-image)(?:\/|$)/.test(path)) return ['image-image'];
+    return model.fields?.image_url || model.fields?.image_urls ? ['text-image', 'image-image'] : ['text-image'];
+  }
+  if (/\/(?:motion-control|motion-transfer|object-swap)(?:\/|$)/.test(path)) return ['motion-transfer'];
+  if (/\/(?:video-edit|video-extend|restyle)(?:\/|$)/.test(path)) return ['video-video'];
+  if (/\/(?:reference-to-video|video-reference)(?:\/|$)/.test(path)) return ['reference-video'];
+  if (/\/(?:image-to-video|first-last-frame|image-reference)(?:\/|$)/.test(path)) return ['image-video'];
+  return ['text-video'];
+}
+
+function modelCard(model) {
     const required = Object.entries(model.fields || {}).filter(([, field]) => field.required).map(([name]) => fieldLabel(name));
     return `<article class="panel model-card"><span class="engine-icon ${model.kind === 'video' ? 'lavender' : 'mint'}">${model.kind === 'video' ? '▶' : '▧'}</span>
-      <h2>${esc(modelLabel(model))}</h2>
+      <h3>${esc(modelLabel(model))}</h3>
       <small>${esc(model.price ? (model.price.startsWith('720p test:') ? model.price : 'Published · ' + model.price) : 'Check live estimate')}</small>
       <p>${esc(required.length ? 'Required · ' + required.join(', ') : model.description || 'Model settings in Create')}</p>
       <div class="model-actions"><button class="secondary" data-use-model="${esc(model.endpoint || model.id)}">Use model</button>
       ${model.docs ? `<a href="${esc(safeURL(model.docs))}" target="_blank" rel="noopener noreferrer">Setup ↗</a>` : ''}</div></article>`;
-  });
-  if (!filter && !kind) {
+}
+
+function modelGroup(group, models, connectedCount) {
+  const cards = models.map(modelCard);
+  if (group.id === 'workflows' && !$('model-search').value.trim()) {
     for (const model of catalog?.unavailable || []) {
-      cards.push(`<article class="panel model-card"><h2>${esc(model.name)}</h2><p>Uses a separate setup workflow.</p><div class="model-actions"><a href="${esc(safeURL(model.docs))}" target="_blank" rel="noopener noreferrer">Setup ↗</a></div></article>`);
+      cards.push(`<article class="panel model-card"><h3>${esc(model.name)}</h3><p>Uses a separate setup workflow.</p><div class="model-actions"><a href="${esc(safeURL(model.docs))}" target="_blank" rel="noopener noreferrer">Setup ↗</a></div></article>`);
     }
   }
-  $('model-library').innerHTML = cards.join('') || '<p>No models match your search.</p>';
+  const empty = group.id === 'image-3d' && !connectedCount
+    ? 'No Image to 3D model is connected in this catalog.' : 'No models match this search.';
+  return `<section class="model-group" data-operation-group="${group.id}" aria-labelledby="model-group-${group.id}">
+    <div class="model-group-header"><h2 id="model-group-${group.id}">${group.label}</h2><span>${models.length}</span></div>
+    <p>${group.detail}</p>
+    ${cards.length ? `<div class="model-library">${cards.join('')}</div>` : `<p class="panel model-empty">${empty}</p>`}</section>`;
+}
+
+function renderCatalog() {
+  const models = catalog?.models || boot.models;
+  const search = $('model-search').value.trim().toLowerCase();
+  const indexed = models.map(model => ({ model, operations: operationsFor(model) }));
+  const matches = indexed.filter(({ model, operations }) => [model.name, model.endpoint || '', ...modelOperations
+    .filter(group => operations.includes(group.id)).map(group => group.label)]
+    .some(value => value.toLowerCase().includes(search)));
+  const groups = new Map(modelOperations.map(group => [group.id, matches.filter(item => item.operations.includes(group.id))]));
+  const visible = modelOperation === 'all' ? matches : groups.get(modelOperation);
+  $('catalog-status').textContent = catalog ? visible.length + ' of ' + models.length + ' model operations'
+    : catalogError || 'Connect HUNCH in Connections for the full catalog.';
+  const filters = [{ id: 'all', label: 'All', count: matches.length }, ...modelOperations.map(group => ({
+    ...group, count: groups.get(group.id).length,
+  }))];
+  for (const filter of filters) {
+    let button = $('operation-' + filter.id);
+    if (!button) {
+      button = document.createElement('button');
+      button.type = 'button';
+      button.id = 'operation-' + filter.id;
+      button.dataset.modelOperation = filter.id;
+      $('model-operations').append(button);
+    }
+    button.setAttribute('aria-pressed', String(filter.id === modelOperation));
+    button.textContent = filter.label + ' (' + filter.count + ')';
+  }
+  const sections = modelOperations.filter(group => modelOperation !== 'all' ? group.id === modelOperation
+    : groups.get(group.id).length || (!search && group.id === 'image-3d'));
+  $('model-library').innerHTML = sections.map(group => modelGroup(group, groups.get(group.id).map(item => item.model),
+    indexed.filter(item => item.operations.includes(group.id)).length)).join('') ||
+    '<p class="panel model-empty">No models match this search.</p>';
 }
 
 function populateModelPicker() {
   const previous = $('model').value;
   const options = catalog?.models || boot.models;
-  $('model').replaceChildren(...options.map(model => new Option(modelLabel(model), model.endpoint || model.id)));
+  const groups = modelOperations.map(group => {
+    const optionsGroup = document.createElement('optgroup');
+    optionsGroup.label = group.label;
+    optionsGroup.append(...options.filter(model => operationsFor(model)[0] === group.id)
+      .map(model => new Option(modelLabel(model), model.endpoint || model.id)));
+    return optionsGroup;
+  });
+  $('model').replaceChildren(...groups.filter(group => group.children.length));
   if (options.some(model => (model.endpoint || model.id) === previous)) $('model').value = previous;
   else if (catalog?.models.some(model => model.endpoint === 'higgsfield-ai/soul/v2/standard')) $('model').value = 'higgsfield-ai/soul/v2/standard';
   const choice = $('creative-template').value;
@@ -287,10 +353,24 @@ function selectStudioModel(id) {
 }
 
 $('model-search').addEventListener('input', () => { if (boot) renderCatalog(); });
-$('model-kind').addEventListener('change', () => { if (boot) renderCatalog(); });
+$('model-operations').addEventListener('click', event => {
+  const button = event.target.closest('[data-model-operation]');
+  if (!button || !boot) return;
+  modelOperation = button.dataset.modelOperation;
+  renderCatalog();
+});
 $('model-library').addEventListener('click', event => {
   const button = event.target.closest('[data-use-model]');
-  if (button) selectStudioModel(button.dataset.useModel);
+  if (!button) return;
+  const group = button.closest('[data-operation-group]').dataset.operationGroup;
+  selectStudioModel(button.dataset.useModel);
+  if (group === 'image-image' || group === 'image-video') {
+    const reference = $('catalog-fields').querySelector('[data-model-field="image_url"], [data-model-field="image_urls"], [data-model-field="first_frame_url"]');
+    if (reference) {
+      if ($('optional-settings').contains(reference)) $('optional-settings').open = true;
+      reference.focus();
+    }
+  }
 });
 $('catalog-fields').addEventListener('input', resetEstimate);
 $('serverless-ratio').addEventListener('change', resetEstimate);

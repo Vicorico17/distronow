@@ -55,10 +55,11 @@
    </div>
   </section>
   <section id="page-models" class="page" hidden>
-    <div class="page-heading"><div><h1>Higgsfield models</h1><p>Compare image and video models, see their required inputs, and open one in Create.</p></div><a class="secondary" href="https://open.higgsfield.ai/pricing" target="_blank" rel="noopener noreferrer">Provider price list ↗</a></div>
-    <div class="model-toolbar"><label for="model-search"><span>Search models</span><input id="model-search" type="search" placeholder="Model name or operation"></label><label for="model-kind"><span>Media type</span><select id="model-kind"><option value="">All types</option><option value="image">Image</option><option value="video">Video</option></select></label></div>
+    <div class="page-heading"><div><h1>Higgsfield models</h1><p>Choose what you have and what you want to make.</p></div><a class="secondary" href="https://open.higgsfield.ai/pricing" target="_blank" rel="noopener noreferrer">Provider price list ↗</a></div>
+    <div class="model-toolbar"><label for="model-search"><span>Search models</span><input id="model-search" type="search" placeholder="Model name or operation"></label></div>
+    <div id="model-operations" class="model-operations" role="group" aria-label="Filter by input and output"></div>
     <p id="catalog-status" class="catalog-status" role="status"></p>
-    <div id="model-library" class="model-library"></div>
+    <div id="model-library"></div>
   </section>
   <section id="page-jobs" class="page" hidden><div class="page-heading"><div><div class="eyebrow">FROM IDEA TO OUTPUT</div><h1>Your generations</h1><p>Jobs submitted from this studio. Updated automatically.</p></div><select id="job-filter" aria-label="Filter generations"><option value="all">All statuses</option><option value="active">In progress</option><option value="completed">Completed</option><option value="failed">Needs attention</option></select></div><div id="jobs-list"></div></section>
   <section id="page-gallery" class="page" hidden><div class="page-heading"><div><div class="eyebrow">MADE IN YOUR STUDIO</div><h1>Your library</h1><p>Completed outputs. Download cloud files before their provider links expire.</p></div><button class="secondary" data-go="create">+ New generation</button></div><div id="gallery" class="gallery"></div></section>
