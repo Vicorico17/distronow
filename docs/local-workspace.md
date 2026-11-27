@@ -10,6 +10,8 @@ Install Node.js with npm, Python 3.11 or later, the Supabase CLI, and a Docker-c
 
 For local text drafts, start a loopback chat-completions server such as LM Studio and load a chat model. Set `DISTRONOW_LOCAL_TEXT_URL` to its loopback origin, for example `http://127.0.0.1:1234`, and set `DISTRONOW_LOCAL_TEXT_MODEL` to the loaded model identifier. If the server requires a bearer token, set `DISTRONOW_LOCAL_TEXT_TOKEN`. The Growth Suite uses the local model for draft workflows when configured. Web research and other provider-backed features still require their configured online services.
 
+You can also set `DISTRONOW_LOCAL_TEXT_CLI` to the absolute path of the LM Studio `lms` executable and set `DISTRONOW_LOCAL_TEXT_MODEL` to the loaded model identifier. Leave `DISTRONOW_LOCAL_TEXT_URL` empty to use the CLI with no separate HTTP listener.
+
 ## Run an AI marketing campaign
 
 Open the project's **Growth Suite**. Each run uses the project's brand context and supports editing, approval, and export.
