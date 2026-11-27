@@ -8,6 +8,7 @@ Available features
 - Live local ComfyUI status, VRAM, queue and installed model inventory.
 - Import API-format workflow JSON; optionally replace one selected text node.
 - Submit workflows to local ComfyUI or an existing remote Runpod ComfyUI.
+- Generate images with Runpod Serverless using FLUX.1 Schnell and your prompt.
 - Higgsfield Soul 2 image and Kling 4.0 Flash video presets, live cost estimate,
   submission, polling and output links. Account access must be connected/tested.
 - Runpod balance, current hourly spend and pods through GraphQL read access.
@@ -43,6 +44,10 @@ Limits
 No pod is provisioned or started by this dashboard. Use the Runpod console link,
 then add the running pod's HTTPS ComfyUI address. Its API key for billing is
 separate from any optional bearer token protecting the ComfyUI endpoint.
+For Serverless, save a Runpod API key with generation access and select Runpod
+Serverless in Create. This uses the prebuilt FLUX.1 Schnell public endpoint and
+bills per generation. Review provider pricing before submitting. Generated image
+links expire, so download outputs you want to keep.
 No paid generation is performed during setup. Cloud integration tests use mocks
 until real credentials are connected. Imported workflow correctness is validated
 by the target ComfyUI server on submission.
@@ -57,6 +62,7 @@ To stop the dashboard, stop its specific python server.py process in Task Manage
 References
 https://docs.comfy.org/development/comfyui-server/comms_routes
 https://graphql-spec.runpod.io/
+https://docs.runpod.io/public-endpoints/requests
 https://open.higgsfield.ai/quick-start
 https://open.higgsfield.ai/models/higgsfield-ai/soul/v2/standard/api-reference
 https://open.higgsfield.ai/models/kling-video/v4.0-flash/text-to-video/api-reference

@@ -105,6 +105,39 @@ class StudioTests(unittest.TestCase):
         with patch.object(s, 'key', return_value=''):
             self.assertIsNone(s.runpod_status()['balance'])
 
+    def test_runpod_serverless_submit_poll_and_publish_image(self):
+        campaign = {'id': '00000000-0000-4000-8000-000000000001', 'title': 'Notebook ad'}
+        body = {'provider': 'runpod_serverless', 'prompt': 'A green notebook', 'serverless_ratio': '9:16', 'campaign': campaign}
+        replies = [{'id': 'job-123', 'status': 'IN_QUEUE'}, {'status': 'IN_PROGRESS'},
+                   {'status': 'COMPLETED', 'output': {'image_url': 'https://image.runpod.ai/demo.png', 'cost': .003}}]
+        with patch.object(s, 'key', return_value='test'), patch.object(s, 'remote', side_effect=replies) as request:
+            job = s.submit(body)
+            self.assertEqual(job['status'], 'queued')
+            self.assertEqual(s.refresh_job(job)['status'], 'running')
+            self.assertEqual(s.refresh_job(job)['status'], 'completed')
+        self.assertEqual(request.call_args_list[0].args, (s.RUNPOD_IMAGE_ENDPOINT + '/run', {'input': {'prompt': 'A green notebook', 'width': 576, 'height': 1024}}, {'Authorization': 'Bearer test'}))
+        self.assertEqual(request.call_args_list[-1].args, (s.RUNPOD_IMAGE_ENDPOINT + '/status/job-123',))
+        public = s.public_job(s.all_jobs()[0])
+        self.assertEqual(public['campaign'], campaign)
+        self.assertEqual(public['provider_cost_usd'], .003)
+        self.assertEqual(public['outputs'], [{'kind': 'image', 'url': 'https://image.runpod.ai/demo.png'}])
+
+    def test_runpod_serverless_rejects_missing_key_and_invalid_ratio(self):
+        body = {'provider': 'runpod_serverless', 'prompt': 'A green notebook'}
+        with patch.object(s, 'key', return_value=''), patch.object(s, 'remote') as request:
+            with self.assertRaisesRegex(ValueError, 'Save a Runpod API key'):
+                s.submit(body)
+            with self.assertRaisesRegex(ValueError, 'supported Runpod image aspect ratio'):
+                s.submit(body | {'serverless_ratio': 'invalid'})
+            request.assert_not_called()
+
+    def test_runpod_serverless_uncertain_submission_is_never_retried(self):
+        with patch.object(s, 'key', return_value='test'), patch.object(s, 'remote', side_effect=ValueError('timed out')) as request:
+            job = s.submit({'provider': 'runpod_serverless', 'prompt': 'A green notebook'})
+            s.refresh_job(job)
+        self.assertEqual(job['status'], 'submission_unknown')
+        self.assertEqual(request.call_count, 1)
+
     def test_http_protection_and_static_routes(self):
         httpd = s.ThreadingHTTPServer(('127.0.0.1', 0), s.Handler)
         thread = threading.Thread(target=httpd.serve_forever, daemon=True)

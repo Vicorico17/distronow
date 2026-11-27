@@ -29,6 +29,10 @@ PARENT_ORIGIN = os.environ.get('VICO_PARENT_ORIGIN', '')
 if not re.fullmatch(r'http://127\.0\.0\.1:[1-9][0-9]{0,4}', PARENT_ORIGIN):
     PARENT_ORIGIN = ''
 DEFAULTS = {'local_url': 'http://127.0.0.1:8188', 'remote_url': '', 'hush_url': '', 'hf_auth': 'Key', 'hf_balance': None, 'hf_balance_at': None}
+RUNPOD_IMAGE_ENDPOINT = 'https://api.runpod.ai/v2/black-forest-labs-flux-1-schnell'
+RUNPOD_IMAGE_SIZES = {'1:1': (1024, 1024), '4:3': (1024, 768), '3:4': (768, 1024), '16:9': (1024, 576), '9:16': (576, 1024)}
+RUNPOD_JOB_STATES = {'IN_QUEUE': 'queued', 'IN_PROGRESS': 'running', 'COMPLETED': 'completed', 'FAILED': 'failed', 'CANCELLED': 'canceled', 'CANCELED': 'canceled', 'TIMED_OUT': 'failed'}
+COMFY_PROVIDERS = {'local', 'runpod'}
 MODELS = [
     {'id': 'soul2', 'name': 'Soul 2', 'kind': 'image', 'path': 'higgsfield-ai/soul/v2/standard', 'description': 'Portraits, fashion & editorial images', 'resolutions': ['720p', '1080p'], 'ratios': ['4:3', '16:9', '9:16', '1:1'], 'defaults': {'batch_size': 1, 'enhance_prompt': True}},
     {'id': 'kling4flash', 'name': 'Kling 4.0 Flash', 'kind': 'video', 'path': 'kling-video/v4.0-flash/text-to-video', 'description': 'Fast text-to-video · 3, 10 or 20 seconds', 'resolutions': ['720p'], 'ratios': ['16:9', '9:16', '1:1', '21:9'], 'durations': [3, 10, 20], 'defaults': {}},
@@ -144,7 +148,7 @@ def remote(url, body=None, headers=None, timeout=12):
 
 def comfy(provider, cfg=None):
     cfg = cfg or load_config()
-    if provider not in ('local', 'runpod'):
+    if provider not in COMFY_PROVIDERS:
         raise ValueError('Unknown ComfyUI provider.')
     url = cfg['local_url' if provider == 'local' else 'remote_url']
     if not url:
@@ -160,6 +164,42 @@ def hf_headers():
     if not credential:
         raise ValueError('Connect your Higgsfield API key first.')
     return {'Authorization': cfg['hf_auth'] + ' ' + credential}
+
+def runpod_serverless_headers():
+    credential = key('runpod_key')
+    if not credential:
+        raise ValueError('Save a Runpod API key with generation access in Connections.')
+    return {'Authorization': 'Bearer ' + credential}
+
+def runpod_image_payload(body):
+    prompt = body.get('prompt')
+    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 20000:
+        raise ValueError('Enter a prompt of up to 20,000 characters.')
+    ratio = body.get('serverless_ratio', '1:1')
+    if not isinstance(ratio, str) or ratio not in RUNPOD_IMAGE_SIZES:
+        raise ValueError('Choose a supported Runpod image aspect ratio.')
+    width, height = RUNPOD_IMAGE_SIZES[ratio]
+    return {'input': {'prompt': prompt.strip(), 'width': width, 'height': height}}
+
+def apply_runpod_result(job, result):
+    state = result.get('status') if isinstance(result, dict) else None
+    status = RUNPOD_JOB_STATES.get(state) if isinstance(state, str) else None
+    if not status:
+        raise ValueError('Runpod returned an unrecognized job status.')
+    if status == 'completed':
+        output = result.get('output')
+        url = output.get('image_url') if isinstance(output, dict) else None
+        parsed = urlparse(url) if isinstance(url, str) else None
+        if not parsed or parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password:
+            job.update(status='failed', error='Runpod completed the job without a usable image URL. Check the provider console.')
+            return
+        job['outputs'] = [{'kind': 'image', 'url': url}]
+        cost = output.get('cost')
+        if type(cost) in (int, float) and math.isfinite(cost) and cost >= 0:
+            job['provider_cost_usd'] = cost
+    elif status == 'failed':
+        job['error'] = 'Runpod timed out.' if state == 'TIMED_OUT' else 'Runpod generation failed. Check the provider console.'
+    job['status'] = status
 
 def comfy_status(provider):
     try:
@@ -237,7 +277,7 @@ def estimate(body):
 
 def submit(body):
     provider = body.get('provider')
-    if provider not in ('local', 'runpod', 'higgsfield'):
+    if provider not in ('local', 'runpod', 'runpod_serverless', 'higgsfield'):
         raise ValueError('Choose a provider.')
     job = {'id': uuid.uuid4().hex, 'provider': provider, 'created': now(), 'status': 'submitting', 'outputs': [], 'prompt': str(body.get('prompt', ''))[:20000], 'model': body.get('model', 'ComfyUI workflow')}
     campaign = body.get('campaign')
@@ -249,7 +289,7 @@ def submit(body):
             raise ValueError('Invalid DistroNow brief ID.')
         if not isinstance(title, str) or not title.strip() or len(title) > 200:
             raise ValueError('Invalid DistroNow brief title.')
-        if provider != 'higgsfield' and not body.get('prompt_node'):
+        if provider in COMFY_PROVIDERS and not body.get('prompt_node'):
             raise ValueError('Choose the ComfyUI text node for the imported brief.')
         if not job['prompt'].strip():
             raise ValueError('Enter a campaign prompt.')
@@ -259,6 +299,11 @@ def submit(body):
         headers = hf_headers()
         url = 'https://api.higgsfield.ai/' + model['path']
         job['model'] = model['name']
+    elif provider == 'runpod_serverless':
+        payload = runpod_image_payload(body)
+        headers = runpod_serverless_headers()
+        url = RUNPOD_IMAGE_ENDPOINT + '/run'
+        job['model'] = 'FLUX.1 Schnell'
     else:
         graph = prepare_workflow(body)
         base, headers = comfy(provider)
@@ -270,10 +315,16 @@ def submit(body):
     save_job(job)
     try:
         result = remote(url, payload, headers, timeout=60)
-        request_id = result.get('request_id') if provider == 'higgsfield' else result.get('prompt_id')
+        id_field = {'higgsfield': 'request_id', 'runpod_serverless': 'id'}.get(provider, 'prompt_id')
+        request_id = result.get(id_field) if isinstance(result, dict) else None
         if not request_id:
             raise ValueError('No job ID returned. Inspect the provider console before retrying.')
         job.update(request_id=str(request_id), status='queued')
+        if provider == 'runpod_serverless' and result.get('status'):
+            try:
+                apply_runpod_result(job, result)
+            except ValueError as exc:
+                job['poll_error'] = str(exc)
     except ValueError as exc:
         job.update(status='submission_unknown', error=str(exc) + ' Check provider history before retrying.')
     save_job(job)
@@ -294,6 +345,9 @@ def refresh_job(job):
             job['expires_at'] = result.get('expires_at')
             if result.get('error'):
                 job['error'] = str(result['error'])[:500]
+        elif job['provider'] == 'runpod_serverless':
+            result = remote(RUNPOD_IMAGE_ENDPOINT + '/status/' + rid, headers=runpod_serverless_headers())
+            apply_runpod_result(job, result)
         else:
             current_base, headers = comfy(job['provider'])
             if current_base != job['base']:
@@ -376,7 +430,7 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         try:
             if path == '/api/bootstrap':
-                return self.send({'token': TOKEN, 'config': public_config(), 'models': MODELS, 'jobs': [public_job(j) for j in all_jobs()], 'catalog_checked': '2026-11-05'})
+                return self.send({'token': TOKEN, 'config': public_config(), 'models': MODELS, 'jobs': [public_job(j) for j in all_jobs()], 'runpod_serverless': True, 'catalog_checked': '2026-11-05'})
             if path == '/api/status':
                 return self.send(status())
             if path == '/api/jobs':
