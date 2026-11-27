@@ -60,9 +60,9 @@ export default async function ProjectsPage() {
 
               return (
                 <article className="project-list-card" key={project.id}>
-                  <Link className="project-card-link" href={`/projects/${project.id}`}>
+                  <Link className="project-card-link" href={`/projects/${project.id}/workspace`}>
                     <span>Main marketing workspace · {project.domain}</span>
-                    <strong>DistroNow Marketing OS</strong>
+                    <strong>{project.name ?? project.domain}</strong>
                     {colors.length ? (
                       <div className="project-color-row" aria-label="Saved brand colors">
                         {colors.slice(0, 6).map(([name, value]) => (
@@ -97,7 +97,7 @@ export default async function ProjectsPage() {
             <div className="project-list archived-project-list">
               {projects.slice(1).map((project) => (
                 <article className="project-list-card" key={project.id}>
-                  <Link className="project-card-link" href={`/projects/${project.id}`}>
+                  <Link className="project-card-link" href={`/projects/${project.id}/workspace`}>
                     <span>{project.domain}</span>
                     <strong>{project.name ?? project.domain}</strong>
                     <small>Updated {formatDate(project.updatedAt)}</small>

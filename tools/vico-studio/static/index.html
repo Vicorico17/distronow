@@ -18,7 +18,7 @@
  <header><div class="breadcrumb">Workspace <span>/</span> <b id="page-label">Create</b></div><div class="header-right"><span id="sync-label">Connecting…</span><button class="icon-button" id="refresh" title="Refresh connections" aria-label="Refresh connections">↻</button><span class="avatar small">V</span></div></header>
  <main>
   <section id="page-create" class="page">
-   <div class="page-heading"><div><div class="eyebrow">YOUR CREATIVE CONTROL ROOM</div><h1>What will you create today?</h1><p>Choose an engine. Shape an idea. Make it real.</p></div><button class="secondary" data-go="connections">⌘ <span>Manage connections</span></button></div>
+   <div class="page-heading"><div><h1>Content generation</h1><p>Choose local ComfyUI, a RunPod GPU, or Higgsfield.</p></div><button class="secondary" data-go="connections">⌘ <span>Manage connections</span></button></div>
    <div class="provider-grid" id="provider-cards"></div>
    <div class="creation-grid">
     <section class="panel composer"><div class="panel-heading"><h2>New generation</h2><span class="tag">STUDIO</span></div>
@@ -29,15 +29,21 @@
       <button type="button" class="text-button" id="clear-marketing-brief" hidden>Clear brief</button>
      </div>
      <form id="generate-form">
-      <div class="field"><label for="provider">Run with</label><select id="provider"><option value="local">ComfyUI · This computer</option><option value="higgsfield">Higgsfield · Cloud API</option><option value="runpod">ComfyUI · Runpod</option></select></div>
+      <div class="field"><label for="provider">Run with</label><select id="provider"><option value="local">ComfyUI · This computer</option><option value="runpod">ComfyUI · RunPod</option><option value="higgsfield">Higgsfield · Cloud API</option></select></div>
       <div id="hf-fields" hidden><div class="field"><label for="model">Model</label><select id="model"></select><small id="model-desc"></small></div><div class="form-row"><div class="field"><label for="ratio">Aspect ratio</label><select id="ratio"></select></div><div class="field"><label for="resolution">Resolution</label><select id="resolution"></select></div><div class="field" id="duration-field"><label for="duration">Duration</label><select id="duration"></select></div></div></div>
-      <div id="comfy-fields"><div class="field"><label for="workflow">Workflow</label><label class="file-drop" for="workflow"><span class="upload-symbol">↥</span><strong id="workflow-label">Import a ComfyUI workflow</strong><small>API format · JSON · up to 5 MB</small><input id="workflow" type="file" accept=".json,application/json"></label><small>In ComfyUI, export with “Save (API Format)”. Models and input files must exist on the selected server.</small></div><div class="field" id="prompt-node-field" hidden><label for="prompt-node">Replace prompt in</label><select id="prompt-node"></select></div></div>
+      <div id="comfy-fields"><div class="field"><label for="workflow">Workflow</label><button type="button" class="secondary" id="load-sample">Load sample workflow</button><label class="file-drop" for="workflow"><span class="upload-symbol">↥</span><strong id="workflow-label">Import a ComfyUI workflow</strong><small>API format · JSON · up to 5 MB</small><input id="workflow" type="file" accept=".json,application/json"></label><small>In ComfyUI, export with “Save (API Format)”. Models and input files must exist on the selected server.</small></div><div class="field" id="prompt-node-field" hidden><label for="prompt-node">Replace prompt in</label><select id="prompt-node"></select></div></div>
       <div class="field"><label for="prompt">Your prompt <span id="prompt-help">Optional note until a text node is selected</span></label><textarea id="prompt" rows="5" maxlength="20000" placeholder="An idea, a scene, a world. Describe what you want to create…"></textarea></div>
       <div class="composer-footer"><div><span class="cost-label">GENERATION COST</span><strong id="estimate-value">Local compute</strong><small id="estimate-note">No provider balance required</small></div><button type="button" class="text-button" id="estimate" hidden>Check estimate ↗</button></div>
       <button class="primary generate" type="submit" id="generate">✧ <span>Generate</span><span>↗</span></button><p id="generate-note" class="footnote">Select a workflow to get started.</p>
      </form>
     </section>
-    <div class="right-column"><section class="canvas-panel"><div class="canvas-top"><span><i class="tiny-dot"></i> YOUR NEXT CREATION</span><span>V / 01</span></div><div class="orb-scene"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="orb"></div><div class="spark s1">✦</div><div class="spark s2">✧</div></div><div class="canvas-copy"><h2>Big ideas.<br>One place to make them.</h2><p>Local power and cloud models,<br>working in the same creative space.</p></div><div class="canvas-bottom">IMAGES <span>•</span> VIDEO <span>•</span> YOUR WORKFLOWS <span>↗</span></div></section>
+    <div class="right-column">
+     <section class="panel engine-guide" aria-labelledby="engine-guide-title">
+      <h2 id="engine-guide-title">Test local ComfyUI</h2>
+      <ol id="engine-guide-steps"></ol>
+      <button type="button" class="secondary" data-go="connections" id="engine-guide-connect" hidden>Open connections</button>
+      <button type="button" class="text-button" data-go="gallery">Open library ↗</button>
+     </section>
      <section class="panel activity"><div class="panel-heading"><h2>Latest activity</h2><button class="text-button" data-go="jobs">View all ↗</button></div><div id="latest-activity"></div></section></div>
    </div>
   </section>

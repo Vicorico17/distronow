@@ -1,27 +1,31 @@
 import { expect, test } from "@playwright/test";
+import { MODULE_DIRECTORY } from "../../src/lib/module-directory";
 
 test("global modules menu exposes every process module and the reencoder", async ({ page }) => {
   await page.goto("/modules");
-  await expect(page.getByRole("heading", { name: "One menu for every specialist tool." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "All modules" })).toBeVisible();
 
   for (const name of [
-    "Native Growth Suite",
-    "DistroNow / Content Studio",
-    "accman",
+    "Growth Suite",
+    "Content Creation",
+    "Social Accounts",
     "Email Marketing",
-    "ClipRO",
-    "Video Generation",
+    "Video Clipping",
+    "AI Video",
     "AutoArt",
     "Streamwin",
     "MassCall",
-    "SEO / GEO",
-    "Launched",
-    "Metadata Reencoder",
+    "Search & AI Visibility",
+    "Launch Planning",
+    "Image Re-encoder",
     "Leads Finder",
+    "Creator Campaigns",
   ]) {
-    await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
   }
-  for (const name of ["ACLIENTI", "Reclip", "LORO", "Orbit", "TTVfans", "AutoGTM", "fal-video-runner", "HeliosGen", "AI Marketing OS", "Script Generation", "Emailing / Lead Magnet", "Character Generation", "Slideshows", "Untapped Niches", "Clipping", "Growth Agent Hub", "Postiz", "Virality"]) {
+  await page.locator("summary").filter({ hasText: "Contributing projects" }).click();
+  await page.locator("summary").filter({ hasText: "Playbooks & references" }).click();
+  for (const name of ["ACLIENTI", "Reclip", "Orbit", "TTVfans", "AutoGTM", "fal-video-runner", "HeliosGen", "AI Marketing OS", "Script Generation", "Emailing / Lead Magnet", "Character Generation", "Slideshows", "Untapped Niches", "Clipping", "Growth Agent Hub", "Postiz", "Virality"]) {
     await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
   }
 
@@ -41,7 +45,9 @@ test("Leads Finder contains the consolidated customer research area", async ({ p
 test("every directory entry has a dedicated page with integration details and tour navigation", async ({ page }) => {
   test.setTimeout(120000);
   await page.goto("/modules");
-  const links = await page.locator(".module-card-link").evaluateAll((items) => items.map((item) => item.getAttribute("href")!));
+  const directoryLinks = await page.locator('main a[href^="/modules/"]').evaluateAll((items) => items.map((item) => item.getAttribute("href")!));
+  const links = MODULE_DIRECTORY.map((entry) => entry.href);
+  expect([...directoryLinks].sort()).toEqual([...links].sort());
   expect(links.length).toBeGreaterThanOrEqual(30);
   expect(new Set(links).size).toBe(links.length);
   for (let index = 0; index < links.length; index++) {
