@@ -3089,3 +3089,22 @@ code {
 .directory-section > h2 { margin-bottom: 24px; }
 .module-tour { margin-top: 40px; }
 .module-detail-card p { overflow-wrap: anywhere; }
+
+.local-studio-frame {
+  width: 100%;
+  min-height: 760px;
+  height: 80vh;
+  border: 1px solid currentColor;
+  border-radius: 12px;
+}
+
+.local-brand-form {
+  display: grid;
+  gap: 16px;
+  max-width: 560px;
+}
+
+.local-brand-form label {
+  display: grid;
+  gap: 8px;
+}

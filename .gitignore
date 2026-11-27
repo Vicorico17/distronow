@@ -9,3 +9,8 @@ dist
 test-results/
 playwright-report/
 .vercel
+tools/vico-studio/__pycache__/
+tools/vico-studio/data/
+tools/vico-studio/test-data-*/
+supabase/.branches/
+supabase/.temp/

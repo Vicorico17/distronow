@@ -24,6 +24,6 @@ test("HTML checks report measured markup without claiming rankings", () => {
   assert.match(report, /Title: Example/); assert.match(report, /missing alt attribute: 1/); assert.match(report, /Robots noindex: present/); assert.match(report, /not network availability/);
 });
 test("workflow identifiers are unique and cover each native category", () => {
-  assert.equal(new Set(GROWTH_WORKFLOWS.map(item => item.id)).size, 24);
+  assert.equal(new Set(GROWTH_WORKFLOWS.map(item => item.id)).size, GROWTH_WORKFLOWS.length);
   assert.equal(new Set(GROWTH_WORKFLOWS.map(item => item.category)).size, 6);
 });

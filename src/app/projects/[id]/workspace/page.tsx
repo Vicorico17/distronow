@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getAnonymousOwnerId } from "@/lib/anonymous-owner";
 import { getBrandProjectWorkspace } from "@/lib/brand-store";
 import { getCurrentUser } from "@/lib/supabase/auth-server";
+import { getLocalStudioUrl } from "@/lib/local-studio";
 import {
   COMPANION_MODULES,
   CORE_MARKETING_MODULES,
@@ -12,7 +13,7 @@ const MODULES = [
   {
     name: "Growth Suite",
     title: "Native Research & Marketing",
-    description: "Run 24 native workflows for strategy, discovery, content, creators, search, and campaign planning. Review, approve, and export saved work.",
+    description: "Draft buyer landing pages, plan tests, create campaign briefs, and review search and performance evidence. Approve and export saved work.",
     href: "growth",
     action: "Open Growth Suite",
     active: true,
@@ -87,6 +88,18 @@ export default async function WorkspacePage({ params }: WorkspacePageProps) {
   const approvedCount = workspace.postDrafts.filter(
     (draft) => draft.status === "approved",
   ).length;
+  const modules = getLocalStudioUrl() ? [
+    ...MODULES.slice(0, 2),
+    {
+      name: "Vico Studio",
+      title: "Media production",
+      description: "Produce approved campaign assets with local ComfyUI, RunPod, or Higgsfield.",
+      href: "production",
+      action: "Open media production",
+      active: true,
+    },
+    ...MODULES.slice(2),
+  ] : MODULES;
 
   return (
     <main className="workspace-home">
@@ -146,7 +159,7 @@ export default async function WorkspacePage({ params }: WorkspacePageProps) {
           className="workspace-module-directory"
           aria-label="Marketing modules"
         >
-          {MODULES.map((module) => (
+          {modules.map((module) => (
             <article
               className={`workspace-module-card ${module.active ? "is-active" : "is-planned"}`}
               id={

@@ -6,6 +6,7 @@ import { getColorEntries } from "@/lib/brand";
 import type { BrandColors } from "@/lib/brand";
 import type { Json } from "@/lib/supabase/types";
 import { getCurrentUser } from "@/lib/supabase/auth-server";
+import { isLocalWorkspace } from "@/lib/local-studio";
 
 function colorEntries(colors: Json) {
   return getColorEntries(colors && typeof colors === "object" && !Array.isArray(colors) ? (colors as BrandColors) : {});
@@ -23,6 +24,7 @@ export default async function ProjectsPage() {
   const user = await getCurrentUser();
   const anonymousOwnerId = await getAnonymousOwnerId();
   const projects = await getBrandProjects(user?.id, anonymousOwnerId);
+  const local = isLocalWorkspace();
 
   return (
     <main>
@@ -46,8 +48,8 @@ export default async function ProjectsPage() {
             <h1>Marketing OS</h1>
             <p className="projects-intro">One main app for your brand, content, distribution, acquisition, and learning loop.</p>
           </div>
-          <Link className="primary-action" href="/">
-            Add brand
+          <Link className="primary-action" href={local ? "/projects/new-local" : "/"}>
+            {local ? "Create a brand workspace" : "Add brand"}
           </Link>
         </div>
 
@@ -81,9 +83,9 @@ export default async function ProjectsPage() {
             <div className="draft-empty">
               <div>
                 <h3>No brand workspaces yet</h3>
-                <p>Extract a website to create the first workspace.</p>
+                <p>{local ? "Enter your brand details to create a workspace." : "Extract a website to create the first workspace."}</p>
               </div>
-              <Link className="primary-action" href="/">
+              <Link className="primary-action" href={local ? "/projects/new-local" : "/"}>
                 Add brand
               </Link>
             </div>
