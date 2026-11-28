@@ -6,6 +6,7 @@
  <div class="workspace-label">PERSONAL WORKSPACE <span>⌄</span></div>
  <nav aria-label="Main navigation">
   <button data-page="create" class="nav active"><span>✧</span> Create <small>01</small></button>
+  <button data-page="comfy" class="nav" aria-label="ComfyUI"><span>▦</span> ComfyUI</button>
   <button data-page="models" class="nav" aria-label="Models"><span>◈</span> Models</button>
   <button data-page="jobs" class="nav"><span>≋</span> Generations <small id="job-count">0</small></button>
   <button data-page="gallery" class="nav"><span>▧</span> Library</button>
@@ -38,7 +39,12 @@
         <div class="form-row" id="legacy-model-fields"><div class="field"><label for="ratio">Aspect ratio</label><select id="ratio"></select></div><div class="field"><label for="resolution">Resolution</label><select id="resolution"></select></div><div class="field" id="duration-field"><label for="duration">Duration</label><select id="duration"></select></div></div>
         <div id="catalog-fields" hidden><div id="required-settings"></div><details id="optional-settings"><summary>Model settings</summary><div id="optional-fields"></div></details></div>
       </div>
-      <div id="comfy-fields"><div class="field"><label for="workflow">Workflow</label><button type="button" class="secondary" id="load-sample">Load sample workflow</button><label class="file-drop" for="workflow"><span class="upload-symbol">↥</span><strong id="workflow-label">Import a ComfyUI workflow</strong><small>API format · JSON · up to 5 MB</small><input id="workflow" type="file" accept=".json,application/json"></label><small>In ComfyUI, export with “Save (API Format)”. Models and input files must exist on the selected server.</small></div><div class="field" id="prompt-node-field" hidden><label for="prompt-node">Replace prompt in</label><select id="prompt-node"></select></div></div>
+      <div id="comfy-fields">
+        <div class="field" id="quick-comfy"><label for="comfy-template">Quick image template</label><div class="form-row"><select id="comfy-template"></select><button type="button" class="secondary" id="load-sample">Use template</button></div><small>Runs on your GPU with Stable Diffusion 1.5.</small></div>
+        <details id="comfy-workflow"><summary>Import your own workflow</summary><div class="field"><label class="file-drop" for="workflow"><span class="upload-symbol">↥</span><strong id="workflow-label">Import a ComfyUI workflow</strong><small>API format · JSON · up to 5 MB</small><input id="workflow" type="file" accept=".json,application/json"></label><small>In ComfyUI, export with “Save (API Format)”. Models and input files must exist on the selected server.</small></div><div class="field" id="prompt-node-field" hidden><label for="prompt-node">Replace prompt in</label><select id="prompt-node"></select></div></details>
+        <div class="field" id="comfy-size-field" hidden><label for="comfy-size">Canvas size</label><select id="comfy-size"><option value="square">Square · 512 × 512</option><option value="portrait">Portrait · 448 × 704</option><option value="landscape">Landscape · 704 × 448</option></select></div>
+        <div class="model-actions"><button type="button" class="text-button" id="create-comfy-editor">Open ComfyUI editor ↗</button><button type="button" class="text-button" data-go="comfy">ComfyUI workspace</button></div>
+      </div>
       <div class="field" id="prompt-field"><label for="prompt">Your prompt <span id="prompt-help">Optional note until a text node is selected</span></label><textarea id="prompt" rows="5" maxlength="20000" placeholder="Describe what you want to create"></textarea></div>
       <div class="composer-footer"><div><span class="cost-label">GENERATION COST</span><strong id="estimate-value">Local compute</strong><small id="estimate-note">No provider balance required</small></div><button type="button" class="text-button" id="estimate" hidden>Check estimate ↗</button></div>
       <button class="primary generate" type="submit" id="generate">✧ <span>Generate</span><span>↗</span></button><p id="generate-note" class="footnote">Select a workflow to get started.</p>
@@ -53,6 +59,22 @@
      </section>
      <section class="panel activity"><div class="panel-heading"><h2>Latest activity</h2><button class="text-button" data-go="jobs">View all ↗</button></div><div id="latest-activity"></div></section></div>
    </div>
+  </section>
+  <section id="page-comfy" class="page" hidden>
+    <div class="page-heading"><div><h1>ComfyUI</h1><p>Start with a local template, import a workflow, or open the full editor.</p></div></div>
+    <div class="comfy-workspace-grid">
+      <section class="panel" aria-labelledby="comfy-local-heading">
+        <div class="panel-heading"><h2 id="comfy-local-heading">Local GPU</h2><span id="comfy-local-state" class="pill">Checking</span></div>
+        <p id="comfy-local-hardware" class="comfy-info"></p>
+        <div id="comfy-presets" class="comfy-presets"></div>
+        <div class="model-actions"><button type="button" class="secondary" id="comfy-editor">Open local editor ↗</button><button type="button" class="text-button" id="comfy-import">Import local workflow</button><button type="button" class="text-button" id="comfy-refresh-models">Show installed models</button></div>
+        <div id="comfy-models" class="comfy-models" aria-live="polite"></div>
+      </section>
+      <div class="right-column">
+        <section class="panel"><div class="panel-heading"><h2>Runpod ComfyUI</h2><span id="comfy-pod-state" class="pill">Checking</span></div><p class="comfy-info">Open or import a workflow on your Runpod GPU pod.</p><div class="model-actions"><button type="button" class="secondary" id="comfy-pod-import">Import pod workflow</button><button type="button" class="text-button" id="comfy-pod-editor">Open pod editor ↗</button></div></section>
+        <section class="panel"><div class="panel-heading"><h2>Comfy account credits</h2></div><p class="comfy-info">For Partner Nodes, open ComfyUI and sign in under Settings → User. Check your balance and usage under Settings → Credits.</p><div class="model-actions"><button type="button" class="secondary" id="comfy-credit-editor">Open ComfyUI ↗</button><a href="https://cloud.comfy.org/" target="_blank" rel="noopener noreferrer">Open Comfy Cloud ↗</a></div></section>
+      </div>
+    </div>
   </section>
   <section id="page-models" class="page" hidden>
     <div class="page-heading"><div><h1>Models and workflows</h1><p>Choose an operation and where to run it.</p></div><button class="secondary" data-go="connections">Manage connections</button></div>

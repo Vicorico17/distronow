@@ -39,6 +39,15 @@ const modelOperations = [
 let liveEstimate = null;
 let expiryTimer;
 let preparedShot = '';
+let quickComfy = false;
+let quickComfyDefault = '';
+const comfyCheckpoint = 'v1-5-pruned-emaonly.safetensors';
+const comfySizes = { square: [512, 512], portrait: [448, 704], landscape: [704, 448] };
+const comfyPresets = [
+  { id: 'photo', name: 'Product photo', size: 'square', prompt: 'Editorial product photo of a green notebook on an ivory surface, diffused window light, sharp linen texture, natural shadows, clean composition' },
+  { id: 'social', name: 'Social image', size: 'portrait', prompt: 'Vertical lifestyle photograph of a green notebook on a café table beside a ceramic cup, morning light, bold focal point, room for a headline' },
+  { id: 'hero', name: 'Landing page hero', size: 'landscape', prompt: 'Wide hero photograph of an olive notebook on the right side of a warm studio desk, quiet negative space on the left, soft sunlight, detail in the cover texture' },
+];
 const templates = [
   { id: 'product', title: 'Product photo', endpoint: 'higgsfield-ai/soul/v2/standard', fallback: 'soul2', settings: { aspect_ratio: '1:1', resolution: '720p' }, prompt: 'Square product photo of [product] on a warm ivory surface. Soft window lighting, natural shadow, clean background, sharp product details. Leave space for the headline.' },
   { id: 'social', title: 'Portrait social ad', endpoint: 'higgsfield-ai/soul/v2/standard', fallback: 'soul2', settings: { aspect_ratio: '9:16', resolution: '720p' }, prompt: 'Vertical editorial ad for [product] aimed at [audience]. Show the product in use, with a bold focal point and clear space for copy. Use [brand colors] and natural lighting.' },
@@ -55,7 +64,7 @@ let marketingBrief = null;
 const active = j => ['submitting','queued','running','in_progress'].includes(j.status);
 function toast(message){$('toast').textContent=message;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,6500);}
 async function api(path,body){const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json','X-Studio-Token':boot.token},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw new Error(data.error||'Request failed');return data;}
-function page(name){if(!$('page-'+name))name='create';document.querySelectorAll('.page').forEach(p=>p.hidden=p.id!=='page-'+name);document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name||name==='storyboard'&&b.dataset.page==='models'));$('page-label').textContent={create:'Create',models:'Models',storyboard:'Storyboard',jobs:'Generations',gallery:'Library',balances:'Balances & usage',connections:'Connections'}[name];history.replaceState(null,'','#'+name);}
+function page(name){if(!$('page-'+name))name='create';document.querySelectorAll('.page').forEach(p=>p.hidden=p.id!=='page-'+name);document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name||name==='storyboard'&&b.dataset.page==='models'));$('page-label').textContent={create:'Create',comfy:'ComfyUI',models:'Models',storyboard:'Storyboard',jobs:'Generations',gallery:'Library',balances:'Balances & usage',connections:'Connections'}[name];history.replaceState(null,'','#'+name);}
 function badge(state,label){return `<span class="badge ${esc(state)}">${esc(label||state.replaceAll('_',' '))}</span>`;}
 function renderProviders(){const cfg=boot.config;const local=health?.local;const rp=health?.runpod;const cloud=health?.remote;const hf=cfg.hunch_key_saved||cfg.hf_key_saved;const rows=[
  {id:'local',letter:'C',color:'mint',name:'ComfyUI Local',state:local?.state||'checking',label:local?.state==='online'?'Connected':local?.state==='offline'?'Offline':'Checking',value:local?.state==='online'?(local.gpu?.match(/RTX\s+\d+[^:]*/)?.[0]?.trim()||'GPU connected'):'Your computer',unit:local?.vram_total?`${(local.vram_total/2**30).toFixed(0)} GB`:'',sub:local?.state==='online'?`${local.running} running · ${local.pending} queued · ComfyUI ${local.version}`:'Start ComfyUI to connect'},
@@ -65,6 +74,10 @@ function renderProviders(){const cfg=boot.config;const local=health?.local;const
  $('provider-cards').innerHTML=Object.keys(engineGuides).map(id=>rows.find(row=>row.id===id)).map(r=>`<button type="button" class="provider-card ${$('provider').value===r.id?'selected':''}" aria-pressed="${$('provider').value===r.id}" data-provider="${r.id}"><div class="provider-top"><span class="engine-icon ${r.color}" aria-hidden="true">${r.letter}</span><strong>${r.name}</strong>${badge(r.state,r.label)}</div><div class="provider-value">${esc(r.value)} <small>${esc(r.unit)}</small></div><div class="provider-sub">${esc(r.sub)}</div></button>`).join('');
  $('balance-cards').innerHTML=rows.filter(r=>r.id!=='runpod_serverless').map(r=>`<div class="provider-card"><div class="provider-top"><span class="engine-icon ${r.color}">${r.letter}</span><strong>${r.id==='runpod'?'Runpod account':r.name}</strong></div><div class="provider-value">${r.id==='local'?'Local compute':esc(r.value)}</div><p class="provider-sub">${r.id==='local'?'No prepaid balance. Electricity costs not tracked.':esc(r.sub)}</p>${r.id==='higgsfield'?'<a class="text-button" href="https://open.higgsfield.ai/billing" target="_blank" rel="noopener noreferrer">Open billing ↗</a>':''}</div>`).join('');
  const pods=rp?.pods||[];$('pods').innerHTML=pods.length?pods.map(p=>`<div class="pod"><div>${esc(p.name||p.id)}<small>${esc(p.id)}</small></div><div>${badge(p.desiredStatus.toLowerCase(),p.desiredStatus)}</div><div>${money(p.costPerHr)} / hr</div></div>`).join(''):`<div class="empty-mini"><span>◈</span><div>${rp?.state==='connected'?'No pods on this account':'Connect Runpod to see your instances'}<p>${esc(rp?.message||'Provisioning and pod controls are available in the Runpod console.')}</p></div></div>`;
+ $('comfy-local-state').textContent = local?.state === 'online' ? 'Online' : local?.state === 'offline' ? 'Offline' : 'Checking';
+ $('comfy-local-hardware').textContent = local?.state === 'online' ? [local.gpu, local.vram_total ? (local.vram_total / 2 ** 30).toFixed(0) + ' GB VRAM' : '', (local.running || 0) + ' running · ' + (local.pending || 0) + ' queued'].filter(Boolean).join(' · ')
+   : local?.state === 'offline' ? 'Start ComfyUI to use the local image templates.' : '';
+ $('comfy-pod-state').textContent = cloud?.state === 'online' ? 'Online' : cfg.remote_url ? 'Offline' : 'Setup required';
  updateReady();
 }
 const currentModel = () => catalog?.models.find(model => model.endpoint === $('model').value);
@@ -145,7 +158,7 @@ function syncPromptField() {
   const provider = $('provider').value;
   const model = provider === 'higgsfield' ? currentModel() : null;
   $('prompt-field').hidden = Boolean(model && !model.fields.prompt);
-  $('prompt').required = model ? model.fields.prompt?.required === true : !usesComfy(provider);
+  $('prompt').required = model ? model.fields.prompt?.required === true : !usesComfy(provider) || provider === 'local' && quickComfy;
   for (const control of $('catalog-fields').querySelectorAll('[data-model-field]')) control.disabled = !model;
   $('prompt-help').textContent = $('prompt').required ? 'Required' : usesComfy(provider) && $('prompt-node').value
     ? 'Replaces only the selected text node' : 'Optional';
@@ -189,6 +202,8 @@ function providerChanged() {
   $('hf-fields').hidden = provider !== 'higgsfield';
   $('serverless-fields').hidden = provider !== 'runpod_serverless';
   $('comfy-fields').hidden = !comfy;
+  $('quick-comfy').hidden = provider !== 'local';
+  $('comfy-size-field').hidden = provider !== 'local' || !quickComfy;
   $('estimate').hidden = provider !== 'higgsfield';
   syncPromptField();
   renderEngineGuide(provider);
@@ -203,7 +218,6 @@ function renderEngineGuide(provider) {
     item.textContent = step;
     return item;
   }));
-  $('load-sample').hidden = provider !== 'local';
   $('engine-guide-connect').hidden = provider === 'local';
 }
 function updateReady() {
@@ -215,6 +229,8 @@ function updateReady() {
   if (provider === 'runpod_serverless' && !boot.config.runpod_key_saved) reason = 'Add a Runpod API key with generation access in Connections.';
   if (provider === 'runpod_serverless' && !boot.runpod_serverless) reason = 'Restart Vico Studio to enable Runpod Serverless.';
   if (usesComfy(provider) && !workflow) reason = 'Import an API-format workflow to get started.';
+  if (provider === 'local' && !workflow) reason = 'Choose a quick image template or import a workflow.';
+  if (provider === 'runpod' && quickComfy) reason = 'Import a workflow for the models installed on your pod.';
   if (usesComfy(provider) && workflow && marketingBrief && !$('prompt-node').value) reason = 'Choose the text node for the campaign prompt.';
   if (usesComfy(provider) && workflow && preparedShot && $('prompt').value === preparedShot && !$('prompt-node').value) reason = 'Choose the text node for the storyboard shot.';
   if (provider === 'runpod' && !boot.config.remote_url) reason = 'Add a running pod’s ComfyUI URL in Connections.';
@@ -565,17 +581,19 @@ $('apply-template').addEventListener('click', () => {
 document.addEventListener('click',event=>{const nav=event.target.closest('[data-page],[data-go]');if(nav)page(nav.dataset.page||nav.dataset.go);const provider=event.target.closest('[data-provider]');if(provider){$('provider').value=provider.dataset.provider;providerChanged();}const reuse=event.target.closest('[data-reuse]');if(reuse){const job=jobs.find(j=>j.id===reuse.dataset.reuse);$('prompt').value=job.prompt;marketingBrief=job.campaign||null;$('marketing-brief').value='';renderMarketingBrief();resetEstimate();updateReady();page('create');toast('Prompt copied. Choose your provider and workflow before running.');}});
 $('provider').addEventListener('change',providerChanged);$('model').addEventListener('change',renderModelFields);['prompt','ratio','resolution','duration'].forEach(id=>$(id).addEventListener('input',resetEstimate));$('job-filter').addEventListener('change',renderJobs);$('refresh').addEventListener('click',refresh);
 $('prompt-node').addEventListener('change',()=>{$('prompt-help').textContent=$('prompt-node').value?'Replaces only the selected text node':'Optional note; workflow inputs stay unchanged';if($('prompt-node').value&&!marketingBrief&&(!preparedShot||$('prompt').value!==preparedShot))$('prompt').value=workflow[$('prompt-node').value].inputs.text;updateReady();});
-function loadWorkflow(graph, name) {
+function loadWorkflow(graph, name, quick = false) {
   if (!graph || Array.isArray(graph) || graph.nodes || !Object.keys(graph).length || !Object.values(graph).every(node => node && typeof node.class_type === 'string' && node.inputs && typeof node.inputs === 'object')) {
     throw new Error('Choose the API-format workflow exported by ComfyUI.');
   }
   workflow = graph;
   workflowName = name;
+  quickComfy = quick;
   $('workflow-label').textContent = name;
   const textNodes = Object.entries(graph).filter(([, node]) => typeof node.inputs.text === 'string');
   $('prompt-node').replaceChildren(new Option('Keep original workflow prompts', ''), ...textNodes.map(([id, node]) => new Option(`${node._meta?.title || node.class_type} · node ${id}`, id)));
   $('prompt-node-field').hidden = !textNodes.length;
-  $('prompt-help').textContent = 'Optional note; workflow inputs stay unchanged';
+  $('comfy-size-field').hidden = !quick || $('provider').value !== 'local';
+  syncPromptField();
   updateReady();
 }
 
@@ -592,45 +610,65 @@ $('workflow').addEventListener('change', async () => {
     if ($('workflow').files[0] !== file) return;
     workflow = null;
     workflowName = '';
+    quickComfy = false;
+    $('comfy-size-field').hidden = true;
     $('workflow-label').textContent = 'Import a ComfyUI workflow';
     $('prompt-node-field').hidden = true;
     $('prompt-node').replaceChildren();
+    syncPromptField();
     updateReady();
     toast(error.message);
   }
 });
 
-$('load-sample').addEventListener('click', async () => {
-  if (!boot) return;
-  const button = $('load-sample');
+async function loadQuickComfy(preset, button, openComposer = false) {
+  if (!boot || !preset) return;
   button.disabled = true;
-  const checkpoint = 'v1-5-pruned-emaonly.safetensors';
   try {
     const models = await api('/api/models?provider=local');
-    if (!models.some(model => model.folder === 'checkpoints' && model.name === checkpoint)) {
-      throw new Error('This sample needs the Stable Diffusion 1.5 checkpoint in local ComfyUI. You can also import your own workflow.');
+    if (!models.some(model => model.folder === 'checkpoints' && model.name === comfyCheckpoint)) {
+      throw new Error('These templates need the Stable Diffusion 1.5 checkpoint. You can import another workflow from ComfyUI.');
     }
-    if ($('provider').value !== 'local') return;
-    const prompt = 'Studio product photograph of a dark green notebook on a rain-speckled slate desk, soft window light, simple composition, no text';
+    if (!openComposer && $('provider').value !== 'local') return;
+    $('provider').value = 'local';
+    $('comfy-template').value = preset.id;
+    $('comfy-size').value = preset.size;
+    const [width, height] = comfySizes[preset.size];
     loadWorkflow({
-      1: { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: checkpoint } },
-      2: { class_type: 'CLIPTextEncode', inputs: { clip: ['1', 1], text: prompt }, _meta: { title: 'Image prompt' } },
+      1: { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: comfyCheckpoint } },
+      2: { class_type: 'CLIPTextEncode', inputs: { clip: ['1', 1], text: preset.prompt }, _meta: { title: 'Image prompt' } },
       3: { class_type: 'CLIPTextEncode', inputs: { clip: ['1', 1], text: 'letters, watermark, people, blur' }, _meta: { title: 'Negative prompt' } },
-      4: { class_type: 'EmptyLatentImage', inputs: { width: 512, height: 512, batch_size: 1 } },
-      5: { class_type: 'KSampler', inputs: { seed: 22012, steps: 18, cfg: 7, sampler_name: 'euler', scheduler: 'normal', denoise: 1, model: ['1', 0], positive: ['2', 0], negative: ['3', 0], latent_image: ['4', 0] } },
+      4: { class_type: 'EmptyLatentImage', inputs: { width, height, batch_size: 1 } },
+      5: { class_type: 'KSampler', inputs: { seed: crypto.getRandomValues(new Uint32Array(1))[0], steps: 18, cfg: 7, sampler_name: 'euler', scheduler: 'normal', denoise: 1, model: ['1', 0], positive: ['2', 0], negative: ['3', 0], latent_image: ['4', 0] } },
       6: { class_type: 'VAEDecode', inputs: { samples: ['5', 0], vae: ['1', 2] } },
-      7: { class_type: 'SaveImage', inputs: { images: ['6', 0], filename_prefix: 'VicoStudio_Sample' } },
-    }, 'Sample product photo');
+      7: { class_type: 'SaveImage', inputs: { images: ['6', 0], filename_prefix: 'VicoStudio' } },
+    }, preset.name + ' · SD 1.5', true);
     $('workflow').value = '';
     $('prompt-node').value = '2';
-    if (!$('prompt').value.trim()) $('prompt').value = prompt;
+    $('comfy-workflow').open = false;
+    if (!$('prompt').value.trim() || $('prompt').value === quickComfyDefault) $('prompt').value = preset.prompt;
+    quickComfyDefault = preset.prompt;
     providerChanged();
-    toast('Sample loaded. Review the prompt, then choose Generate.');
+    page('create');
+    $('prompt').focus();
   } catch (error) {
     toast(error.message);
   } finally {
     button.disabled = false;
   }
+}
+
+$('load-sample').addEventListener('click', event => {
+  loadQuickComfy(comfyPresets.find(preset => preset.id === $('comfy-template').value), event.currentTarget);
+});
+$('comfy-presets').addEventListener('click', event => {
+  const button = event.target.closest('[data-comfy-preset]');
+  if (button) loadQuickComfy(comfyPresets.find(preset => preset.id === button.dataset.comfyPreset), button, true);
+});
+$('comfy-size').addEventListener('change', () => {
+  if (!quickComfy) return;
+  const [width, height] = comfySizes[$('comfy-size').value];
+  Object.assign(workflow['4'].inputs, { width, height });
 });
 $('estimate').addEventListener('click', async () => {
   const button = $('estimate');
@@ -671,7 +709,7 @@ $('generate-form').addEventListener('submit', event => {
     return;
   }
   const confirmation = {
-    local: 'Queue the imported workflow on this computer. It will use your local GPU.',
+    local: quickComfy ? 'Generate one image on your local GPU.' : 'Queue the workflow on this computer. Any cloud nodes use their configured services.',
     runpod: 'Queue the imported workflow on your Runpod ComfyUI server. Your running pod continues to incur its normal charges.',
     runpod_serverless: `Submit one FLUX.1 Schnell image to Runpod Serverless. Estimated cost ${$('estimate-value').textContent}.`,
     higgsfield: `Submit one ${body.model_label || boot.models.find(model => model.id === body.model)?.name || 'generation'} request to Higgsfield. Estimated cost ${$('estimate-value').textContent}.`,
@@ -710,12 +748,45 @@ $('generate-form').addEventListener('submit', event => {
 $('connections-form').addEventListener('submit',async event=>{event.preventDefault();$('save-connections').disabled=true;const body={};for(const id of ['local-url','remote-url','hush-url','hf-auth','hf-key','hunch-key','runpod-key','remote-key'])body[id.replaceAll('-','_')]=$(id).value;const balance=$('hf-balance').value;if(balance!==(boot.config.hf_balance==null?'':String(boot.config.hf_balance)))body.hf_balance=balance;for(const id of ['hf-key','hunch-key','runpod-key','remote-key'])body['clear_'+id.replaceAll('-','_')]=$('clear-'+id).checked;try{boot.config=await api('/api/connections',body);populateConnections();renderProviders();loadCatalog();$('save-state').textContent='Saved on this computer · '+date(new Date().toISOString());toast('Connections saved.');refresh();}catch(e){toast(e.message);}finally{$('save-connections').disabled=false;}});
 function openSetting(key){const url=boot.config[key];if(!url)return toast('Add and save this connection first.');window.open(safeURL(url),'_blank','noopener,noreferrer');}
 $('open-local').addEventListener('click',()=>openSetting('local_url'));$('open-hush').addEventListener('click',()=>openSetting('hush_url'));
-$('load-models').addEventListener('click',async()=>{$('load-models').disabled=true;$('installed-models').textContent='Reading installed models…';try{const models=await api('/api/models?provider=local');$('installed-models').innerHTML=models.length?models.map(m=>`<p>${esc(m.name)} <small>· ${esc(m.folder)}</small></p>`).join(''):'No checkpoints, diffusion models or LoRAs are visible to the active server. Add models in ComfyUI or configure its model paths.';}catch(e){$('installed-models').textContent=e.message;}finally{$('load-models').disabled=false;}});
+async function showComfyModels(button, output) {
+  button.disabled = true;
+  output.textContent = 'Reading installed models…';
+  try {
+    const models = await api('/api/models?provider=local');
+    output.innerHTML = models.length ? models.map(model => `<p>${esc(model.name)} <small>· ${esc(model.folder)}</small></p>`).join('')
+      : 'ComfyUI reports no installed checkpoints, diffusion models, or LoRAs.';
+  } catch (error) {
+    output.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function openComfyImport(provider) {
+  $('provider').value = provider;
+  providerChanged();
+  page('create');
+  $('comfy-workflow').open = true;
+  $('workflow').focus();
+}
+
+for (const id of ['comfy-editor', 'comfy-credit-editor']) {
+  $(id).addEventListener('click', () => openSetting('local_url'));
+}
+$('comfy-pod-editor').addEventListener('click', () => openSetting('remote_url'));
+$('create-comfy-editor').addEventListener('click', () => openSetting($('provider').value === 'runpod' ? 'remote_url' : 'local_url'));
+$('comfy-import').addEventListener('click', () => openComfyImport('local'));
+$('comfy-pod-import').addEventListener('click', () => openComfyImport('runpod'));
+$('load-models').addEventListener('click', event => showComfyModels(event.currentTarget, $('installed-models')));
+$('comfy-refresh-models').addEventListener('click', event => showComfyModels(event.currentTarget, $('comfy-models')));
+
 async function init() {
   try {
     boot = await api('/api/bootstrap');
     jobs = boot.jobs;
     populateConnections();
+    $('comfy-template').replaceChildren(...comfyPresets.map(preset => new Option(preset.name, preset.id)));
+    $('comfy-presets').innerHTML = comfyPresets.map(preset => `<button type="button" class="secondary" data-comfy-preset="${preset.id}">${preset.name}<small>${comfySizes[preset.size].join(' × ')}</small></button>`).join('');
     loadStoryboard();
     populateModelPicker();
     renderJobs();

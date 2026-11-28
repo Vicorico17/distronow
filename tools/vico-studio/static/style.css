@@ -37,5 +37,16 @@
 .storyboard-shot-heading h2{font-size:16px}
 .storyboard-shot textarea{min-height:70px}
 #storyboard-save{color:var(--muted)}
+#comfy-workflow{margin:0 0 18px;border:1px solid var(--line);border-radius:7px;padding:12px}
+#comfy-workflow summary{cursor:pointer;font-size:12px;color:#c4cdc1}
+#comfy-workflow[open] summary{margin-bottom:14px}
+#comfy-fields>.model-actions{margin-bottom:16px}
+.comfy-workspace-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:18px;align-items:start}
+.comfy-info{font-size:13px;line-height:1.6;margin:0 0 18px}
+.comfy-presets{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:18px}
+.comfy-presets button{flex-direction:column;align-items:flex-start;gap:4px;white-space:normal;text-align:left}
+.comfy-models{font-size:12px;overflow-wrap:anywhere}
+.comfy-models:not(:empty){margin-top:12px}
+.comfy-models p{margin:5px 0}
 @media(max-width:560px){.model-library{grid-template-columns:1fr}}
-@media(max-width:680px){.storyboard-settings{grid-template-columns:1fr}}
+@media(max-width:680px){.storyboard-settings,.comfy-workspace-grid{grid-template-columns:1fr}}
