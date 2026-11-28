@@ -37,6 +37,7 @@ type AudienceDraft = {
 };
 
 type AssetSelectionPanelProps = {
+  localWorkspace: boolean;
   projectId: string;
   projectTitle: string;
   projectDescription: string;
@@ -399,6 +400,7 @@ function isPublishableStatus(status: string) {
 }
 
 export function AssetSelectionPanel({
+  localWorkspace,
   projectId,
   projectTitle,
   projectDescription,
@@ -1509,7 +1511,7 @@ export function AssetSelectionPanel({
       <section className="selection-panel image-generator-panel">
         <div className="panel-title">
           <h3>{selectedContentType === "Social content" ? "5. Assets" : "4. Assets"}</h3>
-          <span>{isProductVideo ? "HyperFrames + OpenAI Voice" : "GPT Image 2"}</span>
+          <span>{isProductVideo ? "HyperFrames + OpenAI Voice" : localWorkspace ? "Local ComfyUI" : "GPT Image 2"}</span>
         </div>
         {isProductVideo ? (
           <div className="image-generator-grid">

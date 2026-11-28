@@ -1,9 +1,9 @@
+import { generateLocalText } from "./local-text";
+import { generateMarketingText } from "./marketing-text";
 import { BrandExtraction } from "@/lib/brand";
 import type { SavedBrandAudience } from "@/lib/brand-store";
 
 type GeneratedAudience = Omit<SavedBrandAudience, "id" | "projectId" | "createdAt" | "updatedAt">;
-
-const DEFAULT_MODEL = "gpt-4.1-mini";
 
 function brandName(extraction: BrandExtraction) {
   return extraction.title?.split("|")[0].trim() || new URL(extraction.sourceUrl).hostname.replace(/^www\./, "");
@@ -153,82 +153,37 @@ function fallbackAudiences(extraction: BrandExtraction): GeneratedAudience[] {
   ];
 }
 
-function extractOutputText(payload: unknown) {
-  if (!payload || typeof payload !== "object") {
-    return undefined;
-  }
-
-  const response = payload as {
-    output_text?: unknown;
-    output?: Array<{ content?: Array<{ text?: string }> }>;
-  };
-
-  if (typeof response.output_text === "string") {
-    return response.output_text;
-  }
-
-  return response.output
-    ?.flatMap((item) => item.content ?? [])
-    .map((item) => item.text)
-    .find((text): text is string => typeof text === "string" && text.trim().length > 0);
-}
-
 export async function generateAudienceRecommendations(extraction: BrandExtraction): Promise<GeneratedAudience[]> {
-  const apiKey = process.env.OPENAI_API_KEY;
-
-  if (!apiKey) {
-    return fallbackAudiences(extraction);
-  }
 
   try {
-    const model = process.env.OPENAI_MODEL ?? DEFAULT_MODEL;
-    const response = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json"
+    const generated = await generateMarketingText([
+      {
+        role: "system",
+        content:
+          [
+            "Return only valid JSON.",
+            "Create exactly 3 sharp best-customer segments for marketing.",
+            "Do not use generic names like high-intent buyer, research-first comparer, social proof responder, small business owner, or busy professional.",
+            "Each segment must name a concrete role, buying situation, urgency, or job-to-be-done specific to the brand.",
+            "Make the summaries specific enough that two segments cannot describe the same buyer.",
+            "Use keys: name, summary, painPoints, goals, buyingTriggers, objections, channels, contentAngles."
+          ].join(" ")
       },
-      body: JSON.stringify({
-        model,
-        input: [
-          {
-            role: "system",
-            content:
-              [
-                "Return only valid JSON.",
-                "Create exactly 3 sharp best-customer segments for marketing.",
-                "Do not use generic names like high-intent buyer, research-first comparer, social proof responder, small business owner, or busy professional.",
-                "Each segment must name a concrete role, buying situation, urgency, or job-to-be-done specific to the brand.",
-                "Make the summaries specific enough that two segments cannot describe the same buyer.",
-                "Use keys: name, summary, painPoints, goals, buyingTriggers, objections, channels, contentAngles."
-              ].join(" ")
-          },
-          {
-            role: "user",
-            content: [
-              `Brand: ${brandName(extraction)}`,
-              `Website: ${extraction.sourceUrl}`,
-              `Description: ${brandSummary(extraction)}`,
-              `Language: ${extraction.language ?? "unknown"}`,
-              `Brand signals: ${brandSignals(extraction).slice(0, 6000)}`,
-              "For each segment, include: who they are, what event makes them buy now, what they fear, and which channels are plausible for this specific buyer.",
-              "For B2B/security/technical brands, prefer role-based segments like CISO, IT director, compliance owner, founder, ops leader, or budget holder where appropriate."
-            ].join("\n")
-          }
-        ],
-        temperature: 0.4
-      })
-    });
-
-    if (!response.ok) {
-      throw new Error(`OpenAI returned HTTP ${response.status}.`);
-    }
-
-    const outputText = extractOutputText(await response.json());
-
-    if (!outputText) {
-      throw new Error("OpenAI returned no audience text.");
-    }
+      {
+        role: "user",
+        content: [
+          `Brand: ${brandName(extraction)}`,
+          `Website: ${extraction.sourceUrl}`,
+          `Description: ${brandSummary(extraction)}`,
+          `Language: ${extraction.language ?? "unknown"}`,
+          `Brand signals: ${brandSignals(extraction).slice(0, 6000)}`,
+          "For each segment, include: who they are, what event makes them buy now, what they fear, and which channels are plausible for this specific buyer.",
+          "For B2B/security/technical brands, prefer role-based segments like CISO, IT director, compliance owner, founder, ops leader, or budget holder where appropriate."
+        ].join("\n")
+      }
+    ], 0.4, generateLocalText);
+    if (!generated) return fallbackAudiences(extraction);
+    const outputText = generated.text;
 
     return parseJsonArray(outputText).slice(0, 3).map(normalizeAudience);
   } catch (error) {

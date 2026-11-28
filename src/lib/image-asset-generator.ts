@@ -2,6 +2,9 @@ import { BrandExtraction, getColorEntries } from "@/lib/brand";
 import type { SavedBrandAudience } from "@/lib/brand-store";
 import { ImageAssetType } from "@/lib/asset-types";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
+import { generateLocalImage } from "@/lib/local-image";
+import { isLocalWorkspace } from "@/lib/local-studio";
+import { randomUUID } from "node:crypto";
 
 const DEFAULT_IMAGE_MODEL = "gpt-image-2";
 
@@ -87,6 +90,22 @@ export async function generateImageAsset({
   assetType: ImageAssetType;
   notes?: string;
 }) {
+  const supabase = createSupabaseAdminClient();
+  if (!supabase) throw new Error("Missing Supabase server credentials.");
+  const prompt = buildImagePrompt({ extraction, audience, assetType, notes });
+  const requestedSize = sizeForAsset(assetType);
+  const generated = isLocalWorkspace()
+    ? { ...await generateLocalImage(prompt, requestedSize === "1536x1024" ? "landscape" : requestedSize === "1024x1536" ? "portrait" : "square"), provider: "local-comfyui" }
+    : { ...await generateCloudImage(prompt, requestedSize), provider: "openai" };
+  const storagePath = `${projectId}/${randomUUID()}-${assetType.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`;
+  const { error } = await supabase.storage.from("marketing-assets")
+    .upload(storagePath, generated.bytes, { contentType: "image/png", upsert: false });
+  if (error) throw new Error(`Could not upload image asset: ${error.message}`);
+  const { data } = supabase.storage.from("marketing-assets").getPublicUrl(storagePath);
+  return { imageUrl: data.publicUrl, storagePath, prompt, model: generated.model, size: generated.size, provider: generated.provider };
+}
+
+async function generateCloudImage(prompt: string, size: string) {
   const apiKey = process.env.OPENAI_API_KEY;
 
   if (!apiKey) {
@@ -94,8 +113,6 @@ export async function generateImageAsset({
   }
 
   const model = process.env.OPENAI_IMAGE_MODEL ?? DEFAULT_IMAGE_MODEL;
-  const prompt = buildImagePrompt({ extraction, audience, assetType, notes });
-  const size = sizeForAsset(assetType);
   const response = await fetch("https://api.openai.com/v1/images/generations", {
     method: "POST",
     headers: {
@@ -126,29 +143,5 @@ export async function generateImageAsset({
     throw new Error("OpenAI image generation returned no image data.");
   }
 
-  const supabase = createSupabaseAdminClient();
-
-  if (!supabase) {
-    throw new Error("Missing Supabase server credentials.");
-  }
-
-  const storagePath = `${projectId}/${Date.now()}-${assetType.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`;
-  const bytes = Buffer.from(b64, "base64");
-  const { error: uploadError } = await supabase.storage
-    .from("marketing-assets")
-    .upload(storagePath, bytes, { contentType: "image/png", upsert: false });
-
-  if (uploadError) {
-    throw new Error(`Could not upload image asset: ${uploadError.message}`);
-  }
-
-  const { data } = supabase.storage.from("marketing-assets").getPublicUrl(storagePath);
-
-  return {
-    imageUrl: data.publicUrl,
-    storagePath,
-    prompt,
-    model,
-    size
-  };
+  return { bytes: Buffer.from(b64, "base64"), model, size };
 }

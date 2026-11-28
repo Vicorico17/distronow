@@ -1,3 +1,4 @@
+import { generateMarketingText, type LocalMarketingText } from "./marketing-text";
 import { BrandExtraction, detectBrandLanguage } from "@/lib/brand";
 import type { SavedBrandAudience } from "@/lib/brand-store";
 
@@ -22,7 +23,7 @@ export type ContentIntent = (typeof INTENTS)[number];
 export type ContentLanguage = (typeof LANGUAGES)[number];
 export type ContentTone = (typeof TONES)[number];
 export type ContentLength = (typeof LENGTHS)[number];
-export type DraftProvider = "openai" | "template";
+export type DraftProvider = "openai" | "local" | "template";
 
 export type DraftGenerationSettings = {
   channel: ContentChannel;
@@ -52,7 +53,6 @@ export type GeneratedPostDraft = {
 };
 
 const PROMPT_VERSION = "post-drafts-v2";
-const DEFAULT_MODEL = "gpt-4.1-mini";
 
 type OpenAIDraft = {
   headline: string;
@@ -407,26 +407,6 @@ function templateDrafts({
   }));
 }
 
-function parseOutputText(payload: unknown) {
-  if (!payload || typeof payload !== "object") {
-    return undefined;
-  }
-
-  const value = payload as {
-    output_text?: unknown;
-    output?: Array<{ content?: Array<{ type?: string; text?: string }> }>;
-  };
-
-  if (typeof value.output_text === "string") {
-    return value.output_text;
-  }
-
-  return value.output
-    ?.flatMap((item) => item.content ?? [])
-    .map((item) => item.text)
-    .find((text): text is string => typeof text === "string" && text.trim().length > 0);
-}
-
 function parseDraftsJson(text: string) {
   const trimmed = text.trim();
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i)?.[1];
@@ -471,7 +451,7 @@ function parseHooksJson(text: string) {
     .slice(0, 4);
 }
 
-async function generateWithOpenAI({
+async function generateAi({
   extraction,
   settings,
   resolvedLanguage,
@@ -487,69 +467,43 @@ async function generateWithOpenAI({
   audience?: SavedBrandAudience | null;
   goal?: string;
   hook?: string;
-}) {
-  const apiKey = process.env.OPENAI_API_KEY;
+}, local?: LocalMarketingText) {
 
-  if (!apiKey) {
-    return null;
-  }
-
-  const model = process.env.OPENAI_MODEL ?? DEFAULT_MODEL;
   const brandName = cleanBrandName(extraction);
   const summary = summarizeBrand(extraction);
   const colors = extraction.branding.colors ? JSON.stringify(extraction.branding.colors) : "No color data";
   const audienceLine = audiencePromptLine(audience);
 
-  const response = await fetch("https://api.openai.com/v1/responses", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json"
+  const generated = await generateMarketingText([
+    {
+      role: "system",
+      content:
+        "You generate practical social post drafts. Return only valid JSON: an array of 2 objects with headline, body, cta, and hashtags string array."
     },
-    body: JSON.stringify({
-      model,
-      input: [
-        {
-          role: "system",
-          content:
-            "You generate practical social post drafts. Return only valid JSON: an array of 2 objects with headline, body, cta, and hashtags string array."
-        },
-        {
-          role: "user",
-          content: [
-            `Brand: ${brandName}`,
-            `Website: ${extraction.sourceUrl}`,
-            `Description: ${summary}`,
-            `Brand colors: ${colors}`,
-            `Channel: ${settings.channel}`,
-            `Intent: ${settings.intent}`,
-            audienceLine ? `Audience: ${audienceLine}` : null,
-            goal?.trim() ? `Content goal: ${goal.trim()}` : null,
-            hook?.trim() ? `Required hook: ${hook.trim()}` : null,
-            `Language: ${resolvedLanguage}`,
-            `Tone: ${resolvedTone}`,
-            `Length: ${settings.length}. ${lengthInstruction(settings.length)}`,
-            hook?.trim() ? "Use the required hook as the headline and the opening line of the body." : null,
-            "Avoid generic marketing filler. Keep hashtags relevant and include no more than 5."
-          ]
-            .filter(Boolean)
-            .join("\n")
-        }
-      ],
-      temperature: 0.7
-    })
-  });
-
-  if (!response.ok) {
-    throw new Error(`OpenAI returned HTTP ${response.status}.`);
-  }
-
-  const payload = (await response.json().catch(() => ({}))) as unknown;
-  const outputText = parseOutputText(payload);
-
-  if (!outputText) {
-    throw new Error("OpenAI returned no draft text.");
-  }
+    {
+      role: "user",
+      content: [
+        `Brand: ${brandName}`,
+        `Website: ${extraction.sourceUrl}`,
+        `Description: ${summary}`,
+        `Brand colors: ${colors}`,
+        `Channel: ${settings.channel}`,
+        `Intent: ${settings.intent}`,
+        audienceLine ? `Audience: ${audienceLine}` : null,
+        goal?.trim() ? `Content goal: ${goal.trim()}` : null,
+        hook?.trim() ? `Required hook: ${hook.trim()}` : null,
+        `Language: ${resolvedLanguage}`,
+        `Tone: ${resolvedTone}`,
+        `Length: ${settings.length}. ${lengthInstruction(settings.length)}`,
+        hook?.trim() ? "Use the required hook as the headline and the opening line of the body." : null,
+        "Avoid generic marketing filler. Keep hashtags relevant and include no more than 5."
+      ]
+        .filter(Boolean)
+        .join("\n")
+    }
+  ], 0.7, local);
+  if (!generated) return null;
+  const outputText = generated.text;
 
   return parseDraftsJson(outputText).map((draft) => ({
     channel: settings.channel,
@@ -561,8 +515,8 @@ async function generateWithOpenAI({
     body: draft.body,
     cta: draft.cta,
     hashtags: draft.hashtags.length ? draft.hashtags : getHashtags(brandName, settings.intent),
-    provider: "openai" as const,
-    model,
+    provider: generated.provider,
+    model: generated.model,
     promptVersion: PROMPT_VERSION,
     settings
   }));
@@ -580,12 +534,12 @@ export async function generatePostDrafts({
   audience?: SavedBrandAudience | null;
   goal?: string;
   hook?: string;
-}) {
+}, local?: LocalMarketingText) {
   const resolvedLanguage = resolveLanguage(extraction, settings.language);
   const resolvedTone = resolveTone(extraction, settings.tone);
 
   try {
-    const aiDrafts = await generateWithOpenAI({
+    const aiDrafts = await generateAi({
       extraction,
       settings,
       resolvedLanguage,
@@ -593,7 +547,7 @@ export async function generatePostDrafts({
       audience,
       goal,
       hook
-    });
+    }, local);
 
     if (aiDrafts?.length) {
       return aiDrafts;
@@ -631,65 +585,39 @@ export async function generatePostHooks({
   settings: DraftGenerationSettings;
   audience?: SavedBrandAudience | null;
   goal?: string;
-}) {
-  const apiKey = process.env.OPENAI_API_KEY;
+}, local?: LocalMarketingText) {
   const resolvedLanguage = resolveLanguage(extraction, settings.language);
   const resolvedTone = resolveTone(extraction, settings.tone);
 
-  if (!apiKey) {
-    return templateHooks({ extraction, settings, audience, goal });
-  }
-
-  const model = process.env.OPENAI_MODEL ?? DEFAULT_MODEL;
   const brandName = cleanBrandName(extraction);
   const audienceLine = audiencePromptLine(audience);
 
   try {
-    const response = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json"
+    const generated = await generateMarketingText([
+      {
+        role: "system",
+        content:
+          "Generate 3 strong social post hooks. Return only valid JSON: an array of 3 short strings. No explanations."
       },
-      body: JSON.stringify({
-        model,
-        input: [
-          {
-            role: "system",
-            content:
-              "Generate 3 strong social post hooks. Return only valid JSON: an array of 3 short strings. No explanations."
-          },
-          {
-            role: "user",
-            content: [
-              `Brand: ${brandName}`,
-              `Description: ${summarizeBrand(extraction)}`,
-              `Channel: ${settings.channel}`,
-              `Intent: ${settings.intent}`,
-              audienceLine ? `Audience: ${audienceLine}` : null,
-              goal?.trim() ? `Content goal: ${goal.trim()}` : null,
-              `Language: ${resolvedLanguage}`,
-              `Tone: ${resolvedTone}`,
-              "Each hook should be short, specific, and usable as the first line of the post or script."
-            ]
-              .filter(Boolean)
-              .join("\n")
-          }
-        ],
-        temperature: 0.8
-      })
-    });
-
-    if (!response.ok) {
-      throw new Error(`OpenAI returned HTTP ${response.status}.`);
-    }
-
-    const payload = (await response.json().catch(() => ({}))) as unknown;
-    const outputText = parseOutputText(payload);
-
-    if (!outputText) {
-      return templateHooks({ extraction, settings, audience, goal });
-    }
+      {
+        role: "user",
+        content: [
+          `Brand: ${brandName}`,
+          `Description: ${summarizeBrand(extraction)}`,
+          `Channel: ${settings.channel}`,
+          `Intent: ${settings.intent}`,
+          audienceLine ? `Audience: ${audienceLine}` : null,
+          goal?.trim() ? `Content goal: ${goal.trim()}` : null,
+          `Language: ${resolvedLanguage}`,
+          `Tone: ${resolvedTone}`,
+          "Each hook should be short, specific, and usable as the first line of the post or script."
+        ]
+          .filter(Boolean)
+          .join("\n")
+      }
+    ], 0.8, local);
+    if (!generated) return templateHooks({ extraction, settings, audience, goal });
+    const outputText = generated.text;
 
     const hooks = parseHooksJson(outputText);
 

@@ -1,7 +1,8 @@
+import { generateLocalText } from "./local-text";
+import { generateMarketingText } from "./marketing-text";
 import { BrandExtraction, detectBrandLanguage } from "@/lib/brand";
 import type { SavedBrandAudience } from "@/lib/brand-store";
 
-const DEFAULT_MODEL = "gpt-4.1-mini";
 const PROMPT_VERSION = "campaign-calendar-v1";
 
 export type CampaignCalendarItem = {
@@ -19,7 +20,7 @@ export type GeneratedCampaign = {
   durationDays: number;
   channels: string[];
   calendar: CampaignCalendarItem[];
-  provider: "openai" | "template";
+  provider: "openai" | "local" | "template";
   model: string | null;
   promptVersion: string;
 };
@@ -30,26 +31,6 @@ function brandName(extraction: BrandExtraction) {
 
 function brandSummary(extraction: BrandExtraction) {
   return extraction.description?.replace(/\s+/g, " ").trim() || "A brand with a clear offer and reusable identity.";
-}
-
-function parseOutputText(payload: unknown) {
-  if (!payload || typeof payload !== "object") {
-    return undefined;
-  }
-
-  const value = payload as {
-    output_text?: unknown;
-    output?: Array<{ content?: Array<{ text?: string }> }>;
-  };
-
-  if (typeof value.output_text === "string") {
-    return value.output_text;
-  }
-
-  return value.output
-    ?.flatMap((item) => item.content ?? [])
-    .map((item) => item.text)
-    .find((text): text is string => typeof text === "string" && text.trim().length > 0);
 }
 
 function parseCampaignJson(text: string, fallback: GeneratedCampaign): GeneratedCampaign {
@@ -144,7 +125,7 @@ function templateCampaign({
   };
 }
 
-async function generateWithOpenAI({
+async function generateAi({
   extraction,
   audience,
   objective,
@@ -157,69 +138,43 @@ async function generateWithOpenAI({
   durationDays: number;
   channels: string[];
 }) {
-  const apiKey = process.env.OPENAI_API_KEY;
-
-  if (!apiKey) {
-    return null;
-  }
 
   const fallback = templateCampaign({ extraction, audience, objective, durationDays, channels });
-  const model = process.env.OPENAI_MODEL ?? DEFAULT_MODEL;
   const name = brandName(extraction);
   const language = extraction.language ?? detectBrandLanguage(extraction) ?? "English";
   const audienceLine = audience
     ? `${audience.name}: ${audience.summary}. Goals: ${audience.goals.join(", ")}. Pain points: ${audience.painPoints.join(", ")}.`
     : "Infer the highest-fit customer from the brand.";
 
-  const response = await fetch("https://api.openai.com/v1/responses", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json"
+  const generated = await generateMarketingText([
+    {
+      role: "system",
+      content:
+        "Generate a practical campaign calendar. Return only valid JSON with name and calendar. Calendar is an array with day, channel, assetType, topic, hook, cta."
     },
-    body: JSON.stringify({
-      model,
-      input: [
-        {
-          role: "system",
-          content:
-            "Generate a practical campaign calendar. Return only valid JSON with name and calendar. Calendar is an array with day, channel, assetType, topic, hook, cta."
-        },
-        {
-          role: "user",
-          content: [
-            `Brand: ${name}`,
-            `Website: ${extraction.sourceUrl}`,
-            `Description: ${brandSummary(extraction)}`,
-            `Audience: ${audienceLine}`,
-            `Objective: ${objective}`,
-            `Duration days: ${durationDays}`,
-            `Channels: ${channels.join(", ")}`,
-            `Language: ${language}`,
-            "Use a realistic mix of social posts, carousel/image ideas, scripts, proof posts, and conversion posts.",
-            "Avoid video generation instructions. This is a publishing/content calendar only."
-          ].join("\n")
-        }
-      ],
-      temperature: 0.7
-    })
-  });
-
-  if (!response.ok) {
-    throw new Error(`OpenAI returned HTTP ${response.status}.`);
-  }
-
-  const payload = (await response.json().catch(() => ({}))) as unknown;
-  const outputText = parseOutputText(payload);
-
-  if (!outputText) {
-    throw new Error("OpenAI returned no campaign text.");
-  }
+    {
+      role: "user",
+      content: [
+        `Brand: ${name}`,
+        `Website: ${extraction.sourceUrl}`,
+        `Description: ${brandSummary(extraction)}`,
+        `Audience: ${audienceLine}`,
+        `Objective: ${objective}`,
+        `Duration days: ${durationDays}`,
+        `Channels: ${channels.join(", ")}`,
+        `Language: ${language}`,
+        "Use a realistic mix of social posts, carousel/image ideas, scripts, proof posts, and conversion posts.",
+        "Avoid video generation instructions. This is a publishing/content calendar only."
+      ].join("\n")
+    }
+  ], 0.7, generateLocalText);
+  if (!generated) return null;
+  const outputText = generated.text;
 
   return {
     ...parseCampaignJson(outputText, fallback),
-    provider: "openai" as const,
-    model,
+    provider: generated.provider,
+    model: generated.model,
     promptVersion: PROMPT_VERSION
   };
 }
@@ -238,7 +193,7 @@ export async function generateCampaign({
   channels: string[];
 }) {
   try {
-    const generated = await generateWithOpenAI({ extraction, audience, objective, durationDays, channels });
+    const generated = await generateAi({ extraction, audience, objective, durationDays, channels });
 
     if (generated) {
       return generated;

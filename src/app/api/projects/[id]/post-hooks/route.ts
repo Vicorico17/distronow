@@ -1,3 +1,4 @@
+import { generateLocalText } from "@/lib/local-text";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAnonymousOwnerId } from "@/lib/anonymous-owner";
@@ -64,7 +65,7 @@ export async function POST(request: Request, context: RouteContext) {
       },
       audience,
       goal: parsed.data.goal
-    });
+    }, generateLocalText);
 
     return NextResponse.json({ hooks, hook: hooks[0] ?? "" });
   } catch (error) {

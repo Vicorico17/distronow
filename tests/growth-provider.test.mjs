@@ -5,7 +5,7 @@ import ts from "typescript";
 import { jobPayloadSchema } from "../src/lib/growth/state.ts";
 
 const file = new URL("../src/lib/growth/generate.ts", import.meta.url);
-const source = fs.readFileSync(file, "utf8").replace('"./catalog"', JSON.stringify(new URL("../src/lib/growth/catalog.ts", import.meta.url).href)).replace('"./state"', JSON.stringify(new URL("../src/lib/growth/state.ts", import.meta.url).href));
+const source = fs.readFileSync(file, "utf8").replace('"../local-text"', JSON.stringify(new URL("../src/lib/local-text.ts", import.meta.url).href)).replace('"./catalog"', JSON.stringify(new URL("../src/lib/growth/catalog.ts", import.meta.url).href)).replace('"./state"', JSON.stringify(new URL("../src/lib/growth/state.ts", import.meta.url).href));
 const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
 const { generateGrowth } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
 const payload = (workflow) => jobPayloadSchema.parse({ workflow, brief: "Test company", language: "English", context: "Project" });
@@ -37,4 +37,34 @@ test("HTML audit never contacts an AI provider", async () => {
     const result = await generateGrowth({ ...payload("html-audit"), brief: "<title>Local</title>" });
     assert.equal(result.model, "local-html-checks"); assert.match(result.content, /Title: Local/);
   } finally { global.fetch = originalFetch; }
+});
+
+test("local Growth drafts use loopback and never fall back to a cloud model", async (t) => {
+  const env = {
+    DISTRONOW_LOCAL_MODE: "1",
+    DISTRONOW_LOCAL_TEXT_URL: "http://127.0.0.1:1234",
+    DISTRONOW_LOCAL_TEXT_MODEL: "test-local",
+    OPENAI_API_KEY: "configured-cloud-key",
+  };
+  const keys = [...Object.keys(env), "DISTRONOW_LOCAL_TEXT_CLI"];
+  const previous = keys.map(key => [key, process.env[key]]);
+  t.after(() => {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  Object.assign(process.env, env);
+  delete process.env.DISTRONOW_LOCAL_TEXT_CLI;
+  const fetchModel = t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url, "http://127.0.0.1:1234/v1/chat/completions");
+    assert.equal(JSON.parse(options.body).model, "test-local");
+    return Response.json({ choices: [{ message: { content: "Local draft" } }] });
+  });
+  const result = await generateGrowth(payload("strategy"));
+  assert.equal(result.model, "test-local");
+  assert.equal(result.content, "Local draft");
+  delete process.env.DISTRONOW_LOCAL_TEXT_URL;
+  await assert.rejects(generateGrowth(payload("strategy")), /Configure a local LM Studio model/);
+  assert.equal(fetchModel.mock.callCount(), 1);
 });

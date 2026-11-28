@@ -4,6 +4,7 @@ import { AssetSelectionPanel } from "@/components/asset-selection-panel";
 import { getAnonymousOwnerId } from "@/lib/anonymous-owner";
 import { getBrandAudiences, getBrandProjectWorkspace, getCampaigns, getMarketingAssets } from "@/lib/brand-store";
 import { getCurrentUser } from "@/lib/supabase/auth-server";
+import { isLocalWorkspace } from "@/lib/local-studio";
 
 type AssetsPageProps = {
   params: Promise<{
@@ -52,6 +53,7 @@ export default async function AssetsPage({ params }: AssetsPageProps) {
       </section>
 
       <AssetSelectionPanel
+        localWorkspace={isLocalWorkspace()}
         draftCount={workspace.postDrafts.length}
         initialAssets={assets}
         initialAudiences={audiences}

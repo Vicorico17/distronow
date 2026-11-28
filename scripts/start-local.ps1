@@ -70,7 +70,7 @@ try {
     if (-not $studioResponse -or $studioResponse.Content -notmatch '<title>Vico Studio') { throw 'Vico Studio could not start on port 8765.' }
     $env:DISTRONOW_LOCAL_STUDIO_EMBED = if ($studioResponse.Headers['Content-Security-Policy'] -like "*frame-ancestors $appUrl;*") { '1' } else { '0' }
 
-    Write-Host "Open DistroNow Local at $appUrl/projects once Next.js is ready."
+    Write-Host "Open DistroNow Local at $appUrl/modules once Next.js is ready."
     & $npm.Source run dev -- --hostname 127.0.0.1 --port 3000
     if ($LASTEXITCODE) { throw 'DistroNow did not start.' }
 } finally {

@@ -1,8 +1,9 @@
+import { generateLocalText } from "./local-text";
+import { generateMarketingText } from "./marketing-text";
 import { BrandExtraction, detectBrandLanguage } from "@/lib/brand";
 import { ContentAssetType } from "@/lib/asset-types";
 import type { SavedBrandAudience } from "@/lib/brand-store";
 
-const DEFAULT_MODEL = "gpt-4.1-mini";
 const PROMPT_VERSION = "text-assets-v1";
 
 export type GeneratedTextAsset = {
@@ -11,7 +12,7 @@ export type GeneratedTextAsset = {
   cta: string;
   visualDirection: string;
   caption: string;
-  provider: "openai" | "template";
+  provider: "openai" | "local" | "template";
   model: string | null;
   promptVersion: string;
 };
@@ -23,26 +24,6 @@ function brandName(extraction: BrandExtraction) {
 
 function brandSummary(extraction: BrandExtraction) {
   return extraction.description?.replace(/\s+/g, " ").trim() || "A brand with a clear offer and visual identity.";
-}
-
-function parseOutputText(payload: unknown) {
-  if (!payload || typeof payload !== "object") {
-    return undefined;
-  }
-
-  const value = payload as {
-    output_text?: unknown;
-    output?: Array<{ content?: Array<{ text?: string }> }>;
-  };
-
-  if (typeof value.output_text === "string") {
-    return value.output_text;
-  }
-
-  return value.output
-    ?.flatMap((item) => item.content ?? [])
-    .map((item) => item.text)
-    .find((text): text is string => typeof text === "string" && text.trim().length > 0);
 }
 
 function parseTextAssetJson(text: string): Omit<GeneratedTextAsset, "provider" | "model" | "promptVersion"> {
@@ -119,7 +100,7 @@ function templateTextAsset({
   };
 }
 
-async function generateWithOpenAI({
+async function generateAi({
   extraction,
   audience,
   assetType,
@@ -130,70 +111,44 @@ async function generateWithOpenAI({
   assetType: ContentAssetType;
   notes?: string;
 }) {
-  const apiKey = process.env.OPENAI_API_KEY;
 
-  if (!apiKey) {
-    return null;
-  }
-
-  const model = process.env.OPENAI_MODEL ?? DEFAULT_MODEL;
   const name = brandName(extraction);
   const language = extraction.language ?? detectBrandLanguage(extraction) ?? "English";
   const audienceLine = audience
     ? `${audience.name}: ${audience.summary}. Goals: ${audience.goals.join(", ")}. Pain points: ${audience.painPoints.join(", ")}.`
     : "Infer the best-fit customer persona from the brand.";
 
-  const response = await fetch("https://api.openai.com/v1/responses", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json"
+  const generated = await generateMarketingText([
+    {
+      role: "system",
+      content:
+        "Generate one practical marketing text asset. Return only valid JSON with title, body, cta, visualDirection, and caption strings."
     },
-    body: JSON.stringify({
-      model,
-      input: [
-        {
-          role: "system",
-          content:
-            "Generate one practical marketing text asset. Return only valid JSON with title, body, cta, visualDirection, and caption strings."
-        },
-        {
-          role: "user",
-          content: [
-            `Brand: ${name}`,
-            `Website: ${extraction.sourceUrl}`,
-            `Description: ${brandSummary(extraction)}`,
-            `Audience: ${audienceLine}`,
-            `Content type: ${assetType}`,
-            `Language: ${language}`,
-            notes ? `Extra direction: ${notes}` : null,
-            "Keep it concise. If the content type is slideshow/carousel, include slide-by-slide text in body.",
-            "For Image assets, write copy and visual direction that can drive image generation. For Product video with audio, make body a natural 20-word-or-fewer voiceover suitable for an 8-second vertical product video.",
-            "Avoid filler and long explanations."
-          ]
-            .filter(Boolean)
-            .join("\n")
-        }
-      ],
-      temperature: 0.7
-    })
-  });
-
-  if (!response.ok) {
-    throw new Error(`OpenAI returned HTTP ${response.status}.`);
-  }
-
-  const payload = (await response.json().catch(() => ({}))) as unknown;
-  const outputText = parseOutputText(payload);
-
-  if (!outputText) {
-    throw new Error("OpenAI returned no text asset.");
-  }
+    {
+      role: "user",
+      content: [
+        `Brand: ${name}`,
+        `Website: ${extraction.sourceUrl}`,
+        `Description: ${brandSummary(extraction)}`,
+        `Audience: ${audienceLine}`,
+        `Content type: ${assetType}`,
+        `Language: ${language}`,
+        notes ? `Extra direction: ${notes}` : null,
+        "Keep it concise. If the content type is slideshow/carousel, include slide-by-slide text in body.",
+        "For Image assets, write copy and visual direction that can drive image generation. For Product video with audio, make body a natural 20-word-or-fewer voiceover suitable for an 8-second vertical product video.",
+        "Avoid filler and long explanations."
+      ]
+        .filter(Boolean)
+        .join("\n")
+    }
+  ], 0.7, generateLocalText);
+  if (!generated) return null;
+  const outputText = generated.text;
 
   return {
     ...parseTextAssetJson(outputText),
-    provider: "openai" as const,
-    model,
+    provider: generated.provider,
+    model: generated.model,
     promptVersion: PROMPT_VERSION
   };
 }
@@ -210,7 +165,7 @@ export async function generateTextAsset({
   notes?: string;
 }) {
   try {
-    const generated = await generateWithOpenAI({ extraction, audience, assetType, notes });
+    const generated = await generateAi({ extraction, audience, assetType, notes });
 
     if (generated) {
       return generated;

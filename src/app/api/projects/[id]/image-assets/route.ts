@@ -69,7 +69,7 @@ export async function POST(request: Request, context: RouteContext) {
       content: { size: generated.size },
       imageUrl: generated.imageUrl,
       storagePath: generated.storagePath,
-      provider: "openai",
+      provider: generated.provider,
       model: generated.model,
       settings: {
         assetType: parsed.data.assetType,
