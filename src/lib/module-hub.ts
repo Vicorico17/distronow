@@ -30,7 +30,7 @@ const presentation: Record<string, Partial<HubModule>> = {
   "email-marketing": { description: "Plan newsletters, subscriber journeys, and nurture campaigns.", status: "Workflow guide" },
   launched: { name: "Launch Planning", description: "Plan launch channels, submissions, and follow-up with Launched.", status: "Workflow guide" },
   loro: { name: "Creator Campaigns", description: "Manage creator shortlists and campaign selections in LORO." },
-  accman: { name: "Social Accounts", description: "Manage your account vault and publishing plans in ACCMAN.", status: "Partially connected" },
+  accman: { name: "ACCMAN", description: "Assign Google, TikTok, and Instagram accounts to phones and track sign-in progress." },
   "brand-profile": { name: "Brand Profile", description: "Review the brand details and evidence used by your marketing tools.", route: "" },
   operations: { name: "Publishing Operations", description: "Organize approved content, publishing plans, and campaign records.", route: "operations" },
   migration: { name: "Data Import", description: "Bring supported records from other tools into this project.", route: "modules/migration" },

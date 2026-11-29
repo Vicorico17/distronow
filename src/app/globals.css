@@ -485,6 +485,21 @@ nav span {
 .accman-vault-fields { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .accman-vault-fields label { color: var(--muted); display: grid; font-size: 12px; gap: 6px; }
 .accman-vault-fields input { width: 100%; }
+.accman-setup-fields { border: 1px solid var(--line); border-radius: 10px; display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); min-width: 0; margin: 0; padding: 12px; }
+.accman-setup-fields legend { font-size: 13px; font-weight: 700; padding: 0 5px; }
+.accman-setup-fields label { color: var(--muted); display: grid; font-size: 12px; gap: 6px; }
+.accman-setup-fields select, .accman-vault-search select { background: white; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); font: inherit; min-width: 0; padding: 8px; }
+.accman-setup-summary { display: grid; gap: 8px; margin: 5px 0 0; }
+.accman-setup-summary > div { display: grid; gap: 8px; grid-template-columns: 64px minmax(0, 1fr); }
+.accman-setup-summary dt { font-size: 12px; font-weight: 650; padding-top: 3px; }
+.accman-setup-summary dd { align-items: center; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.accman-setup-summary .accman-setup-status { background: #edf0f4; border-radius: 6px; color: #384658; padding: 3px 7px; }
+.accman-setup-summary .accman-setup-status[data-status="signed_in"] { background: #e0f4e6; color: #215e38; }
+.accman-setup-summary .accman-setup-status[data-status="needs_attention"] { background: #fff1d8; color: #744800; }
+.accman-phone-controls { border: 1px solid var(--line); border-radius: 12px; display: grid; gap: 12px; margin-top: 18px; padding: 14px; }
+.accman-phone-controls label { color: var(--muted); display: grid; font-size: 12px; gap: 6px; max-width: 420px; }
+.accman-phone-controls select { background: white; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); font: inherit; padding: 9px; }
+.accman-phone-controls small { color: var(--muted); font-size: 12px; }
 .accman-vault-actions, .accman-vault-search, .accman-vault-pagination { align-items: center; display: flex; flex-wrap: wrap; gap: 9px; }
 .accman-vault-search { margin-top: 18px; }
 .accman-vault-import { background: rgba(255,255,255,.78); border: 1px solid var(--line); border-radius: 12px; margin-top: 12px; padding: 14px 18px; }
@@ -622,6 +637,7 @@ nav span {
   .core-utility-header { align-items: flex-start; flex-direction: column; }
   .core-utility-form-row, .core-utility-record-list { grid-template-columns: 1fr; }
   .accman-vault-fields { grid-template-columns: 1fr; }
+  .accman-setup-fields { grid-template-columns: 1fr; }
   .score-inputs { grid-template-columns: repeat(2, 1fr); }
 }
 

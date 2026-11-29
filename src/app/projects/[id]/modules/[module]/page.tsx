@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { getAnonymousOwnerId } from "@/lib/anonymous-owner";
 import { getBrandProjectWorkspace } from "@/lib/brand-store";
 import { getCurrentUser } from "@/lib/supabase/auth-server";
+import { isLocalWorkspace } from "@/lib/local-studio";
 import { getMarketingModule } from "@/lib/module-catalog";
 import { CoreUtilityDashboard } from "@/components/core-utility-dashboard";
 import { AccmanAccountVault } from "@/components/accman-account-vault";
@@ -59,7 +60,7 @@ export default async function ModulePage({ params }: ModulePageProps) {
           {marketingModule.records.map((record, index) => <span key={record}><strong>0{index + 1}</strong>{record}</span>)}
         </div>
 
-        {utility && <section id="module-tool">{user ? <AccmanAccountVault /> : <p className="workspace-notice">Log in to manage your account vault. <Link href="/login">Log in →</Link></p>}<CoreUtilityDashboard projectId={id} module="accman" /></section>}
+        {utility && <section id="module-tool">{user ? <AccmanAccountVault localDevices={isLocalWorkspace()} /> : <p className="workspace-notice">Log in to manage your account vault. <Link href="/login">Log in →</Link></p>}<CoreUtilityDashboard projectId={id} module="accman" /></section>}
         {reencoder && <section id="module-tool"><MetadataReencoder /></section>}
         {loro && <LoroDashboard key={id} projectId={id} />}
         {twitchStudio && <TwitchStreamDashboard projectId={id} />}

@@ -1,55 +1,75 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { encryptEmailPassword, decryptEmailPassword } from "@/lib/accman-crypto";
+import { accmanSearchFields, setupStatuses } from "@/lib/accman-setup";
+import { isSameOriginRequest } from "@/lib/request-origin";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/lib/supabase/auth-server";
 import { checkRateLimit } from "@/lib/rate-limit";
 
-const username = z.string().trim().transform((value) => value.replace(/^@/, "")).pipe(z.string().min(1).max(100));
+const username = z.string().trim().transform((value) => value.replace(/^@/, "")).pipe(z.string().max(100));
+const email = z.string().trim().toLowerCase().pipe(z.union([z.string().email().max(254), z.literal("")]));
 const fields = z.object({
-  email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()),
+  email,
   label: z.string().trim().max(120).default(""),
   instagramUsername: username,
   tiktokUsername: username,
   emailPassword: z.string().min(1).max(4096).optional(),
 });
+const setupFields = fields.extend({
+  deviceLabel: z.string().trim().max(80).optional(),
+  googleStatus: z.enum(setupStatuses).optional(),
+  instagramStatus: z.enum(setupStatuses).optional(),
+  tiktokStatus: z.enum(setupStatuses).optional(),
+});
 const actionSchema = z.discriminatedUnion("action", [
-  fields.extend({ action: z.literal("create"), emailPassword: z.string().min(1).max(4096) }),
-  z.object({ action: z.literal("import"), rows: fields.extend({ emailPassword: z.string().min(1).max(4096) }).array().min(1).max(100) }),
-  fields.extend({ action: z.literal("update"), id: z.string().uuid() }),
+  setupFields.extend({ action: z.literal("create") }),
+  z.object({ action: z.literal("import"), rows: fields.extend({
+    email: z.string().trim().email().max(254).toLowerCase(),
+    deviceLabel: z.string().trim().max(80).optional(),
+  }).array().min(1).max(100) }),
+  setupFields.extend({ action: z.literal("update"), id: z.string().uuid() }),
   z.object({ action: z.literal("delete"), id: z.string().uuid() }),
   z.object({ action: z.literal("reveal"), id: z.string().uuid() }),
 ]);
 
 const noStore = { "Cache-Control": "private, no-store" };
+const accountColumns = "id,email,label,device_label,instagram_username,tiktok_username,google_status,instagram_status,tiktok_status,email_password_encrypted,created_at,updated_at";
+
+function accountForClient<T extends { email_password_encrypted: string | null }>(row: T) {
+  const { email_password_encrypted, ...details } = row;
+  return { ...details, passwordSaved: Boolean(email_password_encrypted) };
+}
 
 export async function GET(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Log in to access your accounts." }, { status: 401, headers: noStore });
-  const db = createSupabaseAdminClient() as any;
+  const db = createSupabaseAdminClient();
   if (!db) return NextResponse.json({ error: "Account storage is not configured." }, { status: 503, headers: noStore });
 
   const url = new URL(request.url);
   const page = Math.max(0, Math.min(100000, Number.parseInt(url.searchParams.get("page") ?? "0", 10) || 0));
   const search = (url.searchParams.get("search") ?? "").trim().slice(0, 100);
+  const field = url.searchParams.get("field") ?? "email";
+  const searchField = Object.hasOwn(accmanSearchFields, field) ? field as keyof typeof accmanSearchFields : "email";
   let query = db.from("accman_accounts")
-    .select("id,email,label,instagram_username,tiktok_username,created_at,updated_at", { count: "exact" })
+    .select(accountColumns, { count: "exact" })
     .eq("user_id", user.id)
     .order("updated_at", { ascending: false })
     .range(page * 50, page * 50 + 49);
-  if (search) query = query.ilike("email", `%${search.replace(/[\\%_]/g, "\\$&")}%`);
+  if (search) query = query.ilike(searchField, `%${search.replace(/[\\%_]/g, "\\$&")}%`);
   const { data, count, error } = await query;
   if (error) return NextResponse.json({ error: "Could not load accounts." }, { status: 500, headers: noStore });
-  return NextResponse.json({ accounts: data ?? [], total: count ?? 0, page }, { headers: noStore });
+  return NextResponse.json({ accounts: (data ?? []).map(accountForClient), total: count ?? 0, page }, { headers: noStore });
 }
 
 export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Log in to manage your accounts." }, { status: 401, headers: noStore });
+  if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Open ACCMAN directly to make changes." }, { status: 403, headers: noStore });
   const parsed = actionSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Check the email, usernames, and password." }, { status: 400, headers: noStore });
-  const db = createSupabaseAdminClient() as any;
+  const db = createSupabaseAdminClient();
   if (!db) return NextResponse.json({ error: "Account storage is not configured." }, { status: 503, headers: noStore });
   const value = parsed.data;
 
@@ -62,9 +82,10 @@ export async function POST(request: Request) {
         user_id: user.id,
         email: row.email,
         label: row.label,
+        device_label: row.deviceLabel ?? "",
         instagram_username: row.instagramUsername,
         tiktok_username: row.tiktokUsername,
-        email_password_encrypted: encryptEmailPassword(row.emailPassword),
+        email_password_encrypted: row.emailPassword ? encryptEmailPassword(row.emailPassword) : null,
       }));
     } catch {
       return NextResponse.json({ error: "Account encryption is not configured." }, { status: 503, headers: noStore });
@@ -80,6 +101,7 @@ export async function POST(request: Request) {
     if (rate.limited) return NextResponse.json({ error: "Too many password requests. Try again shortly." }, { status: 429, headers: noStore });
     const { data, error } = await db.from("accman_accounts").select("email_password_encrypted").eq("id", value.id).eq("user_id", user.id).maybeSingle();
     if (error || !data) return NextResponse.json({ error: "Account not found." }, { status: 404, headers: noStore });
+    if (!data.email_password_encrypted) return NextResponse.json({ error: "This account set has no saved password." }, { status: 404, headers: noStore });
     try {
       return NextResponse.json({ password: decryptEmailPassword(data.email_password_encrypted) }, { headers: noStore });
     } catch {
@@ -94,25 +116,37 @@ export async function POST(request: Request) {
     return NextResponse.json({ deleted: true }, { headers: noStore });
   }
 
+  const validationError = (!value.email && !value.deviceLabel) ? "Enter a phone label or Google email."
+    : !value.email && (value.emailPassword || value.googleStatus === "signed_in") ? "Enter the Google email first."
+    : !value.tiktokUsername && value.tiktokStatus === "signed_in" ? "Enter the TikTok username before marking it signed in."
+    : !value.instagramUsername && value.instagramStatus === "signed_in" ? "Enter the Instagram username before marking it signed in."
+    : null;
+  if (validationError) return NextResponse.json({ error: validationError }, { status: 400, headers: noStore });
+
   let encrypted: string | undefined;
   if (value.emailPassword) {
     try { encrypted = encryptEmailPassword(value.emailPassword); }
     catch { return NextResponse.json({ error: "Account encryption is not configured." }, { status: 503, headers: noStore }); }
   }
   const row = {
-    email: value.email,
+    email: value.email || null,
     label: value.label,
     instagram_username: value.instagramUsername,
     tiktok_username: value.tiktokUsername,
+    ...(value.deviceLabel !== undefined ? { device_label: value.deviceLabel } : {}),
+    ...(value.googleStatus ? { google_status: value.googleStatus } : {}),
+    ...(value.instagramStatus ? { instagram_status: value.instagramStatus } : {}),
+    ...(value.tiktokStatus ? { tiktok_status: value.tiktokStatus } : {}),
     updated_at: new Date().toISOString(),
     ...(encrypted ? { email_password_encrypted: encrypted } : {}),
   };
   const query = value.action === "create"
     ? db.from("accman_accounts").insert({ ...row, user_id: user.id })
     : db.from("accman_accounts").update(row).eq("id", value.id).eq("user_id", user.id);
-  const { data, error } = await query.select("id,email,label,instagram_username,tiktok_username,created_at,updated_at").maybeSingle();
+  const { data, error } = await query.select(accountColumns).maybeSingle();
   if (error?.code === "23505") return NextResponse.json({ error: "This email is already in your accounts." }, { status: 409, headers: noStore });
+  if (error?.code === "23514") return NextResponse.json({ error: "Enter an identity for each platform marked signed in." }, { status: 400, headers: noStore });
   if (error) return NextResponse.json({ error: "Could not save account. Check that the database migration has been applied." }, { status: 500, headers: noStore });
   if (!data) return NextResponse.json({ error: "Account not found." }, { status: 404, headers: noStore });
-  return NextResponse.json({ account: data }, { headers: noStore });
+  return NextResponse.json({ account: accountForClient(data) }, { headers: noStore });
 }

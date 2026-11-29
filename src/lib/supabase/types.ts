@@ -1,8 +1,32 @@
+import type { SetupStatus } from "../accman-setup";
+
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
+
+type AccmanAccountRow = {
+  id: string;
+  user_id: string;
+  email: string | null;
+  label: string;
+  device_label: string;
+  instagram_username: string;
+  tiktok_username: string;
+  google_status: SetupStatus;
+  instagram_status: SetupStatus;
+  tiktok_status: SetupStatus;
+  email_password_encrypted: string | null;
+  created_at: string;
+  updated_at: string;
+};
 
 export type Database = {
   public: {
     Tables: {
+      accman_accounts: {
+        Row: AccmanAccountRow;
+        Insert: Partial<AccmanAccountRow> & Pick<AccmanAccountRow, "user_id" | "instagram_username" | "tiktok_username">;
+        Update: Partial<AccmanAccountRow>;
+        Relationships: [];
+      };
       projects: {
         Row: {
           id: string;
