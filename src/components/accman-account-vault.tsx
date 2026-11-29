@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { Camera, RefreshCw, Smartphone, X } from "lucide-react";
+import { Camera, Music, RefreshCw, Smartphone, X } from "lucide-react";
 import { accmanPlatforms, accmanSearchFields, setupLabels, setupStatuses, type SetupStatus, type SocialSlot } from "@/lib/accman-setup";
 
 type Account = {
@@ -26,10 +26,18 @@ type SearchField = keyof typeof accmanSearchFields;
 type Phone = { id: string; model: string; suffix: string; state: string };
 
 const deviceActions = [
-  { app: "google", label: "Google account settings" },
-  { app: "tiktok", label: "TikTok" },
-  { app: "instagram", label: "Instagram" },
+  { app: "google", name: "Google", label: "Google account settings" },
+  { app: "tiktok", name: "TikTok", label: "TikTok" },
+  { app: "instagram", name: "Instagram", label: "Instagram" },
 ] as const;
+
+type DeviceAction = (typeof deviceActions)[number];
+
+function PlatformMark({ app }: { app: DeviceAction["app"] }) {
+  return <span className="accman-platform-mark" data-platform={app} aria-hidden="true">
+    {app === "google" ? <b>G</b> : app === "tiktok" ? <Music /> : <Camera />}
+  </span>;
+}
 
 function AccmanPhoneControls({ onUsePhone, accounts }: { onUsePhone: (phone: Phone) => void; accounts: Account[] }) {
   const [phones, setPhones] = useState<Phone[]>([]);
@@ -75,10 +83,10 @@ function AccmanPhoneControls({ onUsePhone, accounts }: { onUsePhone: (phone: Pho
   </section>;
 }
 
-function PhoneUtilities({ phone }: { phone: Phone }) {
+function OpenOnPhone({ phone, action }: { phone: Phone; action: DeviceAction }) {
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  async function openApp(action: (typeof deviceActions)[number]) {
+  async function openApp() {
     setBusy(true);
     try {
       const response = await fetch("/api/accman/devices", {
@@ -98,23 +106,22 @@ function PhoneUtilities({ phone }: { phone: Phone }) {
     }
   }
 
-  return <section className="accman-phone-utilities">
-    <h3>Device utilities</h3>
-    <div className="accman-vault-actions">{deviceActions.map(action => <button key={action.app} className="secondary-action" type="button" disabled={busy} onClick={() => void openApp(action)}>Open {action.label}</button>)}</div>
+  return <div className="accman-platform-action">
+    <button className="secondary-action" type="button" disabled={busy} onClick={() => void openApp()}>Open {action.app === "google" ? "Google settings" : action.name} on phone</button>
     <small className="accman-rack-status" role="status">{status}</small>
-  </section>;
+  </div>;
 }
 
-function AccountSummary({ account, filledOnly = false }: { account: Account; filledOnly?: boolean }) {
-  const platforms = accmanPlatforms.map(platform => {
+function AccountSummary({ account, platformName }: { account: Account; platformName?: DeviceAction["name"] }) {
+  const platforms = accmanPlatforms.filter(platform => !platformName || platform.label === platformName).map(platform => {
     const identity = platform.label === "Google" ? account.email : platform.label === "TikTok" ? account.tiktok_username : account.instagram_username;
     const extra = platform.label === "Google" ? [] : platform.label === "TikTok" ? account.additional_tiktok_accounts : account.additional_instagram_accounts;
     const slots = [{ username: identity ?? "", status: account[platform.status] }, ...extra.filter(slot => slot.username || slot.status !== "pending")];
-    return { ...platform, slots: filledOnly ? slots.filter(slot => slot.username || slot.status !== "pending") : slots };
+    return { ...platform, slots: platformName ? slots.filter(slot => slot.username || slot.status !== "pending") : slots };
   });
-  if (filledOnly && !platforms.some(platform => platform.slots.length)) return <p className="accman-empty-accounts">No accounts saved for this phone yet.</p>;
+  if (platformName && !platforms.some(platform => platform.slots.length)) return <p className="accman-empty-accounts">No {platformName} account saved for this phone.</p>;
   return <dl className="accman-setup-summary">{platforms.filter(platform => platform.slots.length).map(platform =>
-    <div key={platform.field}><dt>{platform.label}</dt><dd>{platform.slots.map((slot, index) =>
+    <div key={platform.field}><dt className={platformName ? "accman-platform-sr" : undefined}>{platform.label}</dt><dd>{platform.slots.map((slot, index) =>
       <span className="accman-slot-summary" key={index}>{slot.username && <span>{platform.label === "Google" ? slot.username : `@${slot.username}`}</span>}<span className="accman-setup-status" data-status={slot.status}>{setupLabels[slot.status]}</span></span>)}</dd></div>
   )}</dl>;
 }
@@ -143,6 +150,7 @@ export function AccmanAccountVault({ localDevices = false }: { localDevices?: bo
   const [queryField, setQueryField] = useState<SearchField>("device_label");
   const [editing, setEditing] = useState<Account | null>(null);
   const [selectedPhone, setSelectedPhone] = useState<Phone | null>(null);
+  const [selectedPlatform, setSelectedPlatform] = useState<DeviceAction | null>(null);
   const [phoneEditOpen, setPhoneEditOpen] = useState(false);
   const [phoneDetailsReady, setPhoneDetailsReady] = useState(false);
   const phoneDialog = useRef<HTMLDialogElement>(null);
@@ -228,6 +236,7 @@ export function AccmanAccountVault({ localDevices = false }: { localDevices?: bo
     const request = new AbortController();
     phoneRequest.current = request;
     setSelectedPhone(phone);
+    setSelectedPlatform(null);
     setEditing(null);
     setPassword(null);
     setPhoneEditOpen(false);
@@ -251,6 +260,7 @@ export function AccmanAccountVault({ localDevices = false }: { localDevices?: bo
   function closePhone() {
     phoneRequest.current?.abort();
     setSelectedPhone(null);
+    setSelectedPlatform(null);
     setEditing(null);
     setPassword(null);
     setMessage("");
@@ -337,15 +347,23 @@ export function AccmanAccountVault({ localDevices = false }: { localDevices?: bo
         </header>
         {selectedPhone && <>
           {phoneEditOpen ? accountForm : <>
-            <section className="accman-phone-accounts">
-              <div className="accman-dialog-section-heading"><h3>Accounts</h3>
-                {phoneDetailsReady && <button type="button" className="secondary-action" onClick={() => { setPassword(null); setPhoneEditOpen(true); }}>Edit accounts</button>}
-              </div>
-              {phoneDetailsReady && (editing ? <AccountSummary account={editing} filledOnly /> : <p className="accman-empty-accounts">No accounts saved for this phone yet.</p>)}
-              {editing?.passwordSaved && <button className="secondary-action" type="button" onClick={() => void reveal(editing)}>{password?.id === editing.id ? "Hide password" : "Show password"}</button>}
-              {password && password.id === editing?.id && <code className="accman-vault-password">{password.value}</code>}
-            </section>
-            <PhoneUtilities key={selectedPhone.id} phone={selectedPhone} />
+            <div className="accman-platform-bar" role="group" aria-label="Account platforms">
+              {deviceActions.map(action => <button key={action.app} type="button" aria-pressed={selectedPlatform?.app === action.app} aria-controls="accman-platform-panel"
+                onClick={() => { setSelectedPlatform(action); setPassword(null); }}>
+                <PlatformMark app={action.app} /><span>{action.name}</span>
+              </button>)}
+            </div>
+            <div id="accman-platform-panel">
+              {selectedPlatform && <section className="accman-phone-accounts" data-selected-platform={selectedPlatform.app}>
+                <div className="accman-dialog-section-heading"><h3>{selectedPlatform.name} accounts</h3>
+                  {phoneDetailsReady && <button type="button" className="secondary-action" onClick={() => { setPassword(null); setPhoneEditOpen(true); }}>Edit accounts</button>}
+                </div>
+                {phoneDetailsReady && (editing ? <AccountSummary account={editing} platformName={selectedPlatform.name} /> : <p className="accman-empty-accounts">No {selectedPlatform.name} account saved for this phone.</p>)}
+                {selectedPlatform.app === "google" && editing?.passwordSaved && <button className="secondary-action" type="button" onClick={() => void reveal(editing)}>{password?.id === editing.id ? "Hide password" : "Show password"}</button>}
+                {selectedPlatform.app === "google" && password && password.id === editing?.id && <code className="accman-vault-password">{password.value}</code>}
+                <OpenOnPhone key={selectedPhone.id + selectedPlatform.app} phone={selectedPhone} action={selectedPlatform} />
+              </section>}
+            </div>
           </>}
           {message && <p className="accman-dialog-message" role="status">{message}</p>}
         </>}
