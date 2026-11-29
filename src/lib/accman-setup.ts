@@ -1,5 +1,6 @@
 export const setupStatuses = ["pending", "signed_in", "needs_attention"] as const;
 export type SetupStatus = (typeof setupStatuses)[number];
+export type SocialSlot = { username: string; status: SetupStatus };
 
 export const setupLabels: Record<SetupStatus, string> = {
   pending: "To set up",

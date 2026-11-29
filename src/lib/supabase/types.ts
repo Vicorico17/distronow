@@ -1,4 +1,4 @@
-import type { SetupStatus } from "../accman-setup";
+import type { SetupStatus, SocialSlot } from "../accman-setup";
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
@@ -8,11 +8,14 @@ type AccmanAccountRow = {
   email: string | null;
   label: string;
   device_label: string;
+  device_id: string | null;
   instagram_username: string;
   tiktok_username: string;
   google_status: SetupStatus;
   instagram_status: SetupStatus;
   tiktok_status: SetupStatus;
+  additional_instagram_accounts: SocialSlot[];
+  additional_tiktok_accounts: SocialSlot[];
   email_password_encrypted: string | null;
   created_at: string;
   updated_at: string;

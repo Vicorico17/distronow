@@ -20,6 +20,20 @@ export default async function PublicModulePage({ params }: { params: Promise<{ m
   const localAccman = accman && isLocalAccmanEnabled();
   const user = accman && !localAccman ? await getCurrentUser() : null;
 
+  if (accman) {
+    return <main className="accman-workspace">
+      <nav className="accman-workspace-nav" aria-label="Workspace navigation">
+        <Link href="/modules"><span className="accman-wordmark-dot" aria-hidden="true" />DistroNow</Link>
+        <Link href="/modules">All modules</Link>
+      </nav>
+      <header className="accman-workspace-title">
+        <div><h1>ACCMAN</h1><p>See your phones, open an app on one device, and keep its accounts together.</p></div>
+        {localAccman && <span className="accman-local-pill">On this PC</span>}
+      </header>
+      {localAccman || user ? <AccmanAccountVault localDevices={localAccman} /> : <p className="workspace-notice">Log in to manage your account vault. <Link href="/login">Log in →</Link></p>}
+    </main>;
+  }
+
   return (
     <main className="module-page">
       <section className="project-hero">
@@ -51,9 +65,7 @@ export default async function PublicModulePage({ params }: { params: Promise<{ m
         <div className="module-records">
           {marketingModule?.records.map((record, index) => <span key={record}><strong>0{index + 1}</strong>{record}</span>)}
         </div>
-        {accman ? (
-          <section id="module-tool">{localAccman || user ? <AccmanAccountVault localDevices={localAccman} /> : <p className="workspace-notice">Log in to manage your account vault. <Link href="/login">Log in →</Link></p>}</section>
-        ) : reencoder ? (
+        {reencoder ? (
           <section id="module-tool"><MetadataReencoder /></section>
         ) : (
           <p className="workspace-notice">
