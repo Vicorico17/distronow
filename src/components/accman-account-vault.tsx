@@ -27,27 +27,31 @@ const deviceActions = [
   { app: "instagram", label: "Instagram" },
 ] as const;
 
-function AccmanPhoneControls({ usePhone }: { usePhone: (label: string) => void }) {
+function AccmanPhoneControls({ onUsePhone }: { onUsePhone: (label: string) => void }) {
   const [phones, setPhones] = useState<Phone[]>([]);
   const [selected, setSelected] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const phone = phones.find(item => item.id === selected && item.state === "device");
 
-  const loadPhones = useCallback(async () => {
-    try {
-      const response = await fetch("/api/accman/devices", { cache: "no-store" });
+  const loadPhones = useCallback((signal?: AbortSignal) => {
+    return fetch("/api/accman/devices", { cache: "no-store", signal }).then(async response => {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Could not read the connected phones.");
       setPhones(data.devices);
       setStatus(data.configured ? `${data.devices.filter((item: Phone) => item.state === "device").length} ready in ControlPhone` : "Open ControlPhone to connect the Android phones.");
-    } catch (error) {
+    }).catch(error => {
+      if (signal?.aborted) return;
       setPhones([]);
       setStatus(error instanceof Error ? error.message : "Could not read the connected phones.");
-    }
+    });
   }, []);
 
-  useEffect(() => { void loadPhones(); }, [loadPhones]);
+  useEffect(() => {
+    const request = new AbortController();
+    void loadPhones(request.signal);
+    return () => request.abort();
+  }, [loadPhones]);
 
   async function openApp(action: (typeof deviceActions)[number]) {
     if (!phone) return;
@@ -79,7 +83,7 @@ function AccmanPhoneControls({ usePhone }: { usePhone: (label: string) => void }
       </option>)}
     </select></label>
     <div className="accman-vault-actions">
-      <button className="secondary-action" type="button" disabled={!phone || busy} onClick={() => phone && usePhone(`${phone.model} · ${phone.suffix}`)}>Use as phone label</button>
+      <button className="secondary-action" type="button" disabled={!phone || busy} onClick={() => phone && onUsePhone(`${phone.model} · ${phone.suffix}`)}>Use as phone label</button>
       {deviceActions.map(action => <button key={action.app} className="secondary-action" type="button" disabled={!phone || busy} onClick={() => void openApp(action)}>Open {action.label}</button>)}
     </div>
     <small role="status">{status}</small>
@@ -207,7 +211,7 @@ export function AccmanAccountVault({ localDevices = false }: { localDevices?: bo
         <div><h2>Phone setup and accounts</h2><p>Label a phone, add the accounts as you set them up, and mark each platform signed in after you confirm it on the device.</p></div>
         <strong>{total} account set{total === 1 ? "" : "s"}</strong>
       </div>
-      {localDevices && <AccmanPhoneControls usePhone={(label) => {
+      {localDevices && <AccmanPhoneControls onUsePhone={(label) => {
         if (!phoneLabel.current) return;
         phoneLabel.current.value = label;
         phoneLabel.current.focus();
