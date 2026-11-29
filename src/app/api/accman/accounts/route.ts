@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { encryptEmailPassword, decryptEmailPassword } from "@/lib/accman-crypto";
+import { getAccmanOwner } from "@/lib/accman-access";
 import { accmanSearchFields, setupStatuses } from "@/lib/accman-setup";
+import { isLocalWorkspace } from "@/lib/local-studio";
 import { isSameOriginRequest } from "@/lib/request-origin";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
-import { getCurrentUser } from "@/lib/supabase/auth-server";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 const username = z.string().trim().transform((value) => value.replace(/^@/, "")).pipe(z.string().max(100));
@@ -35,6 +36,9 @@ const actionSchema = z.discriminatedUnion("action", [
 
 const noStore = { "Cache-Control": "private, no-store" };
 const accountColumns = "id,email,label,device_label,instagram_username,tiktok_username,google_status,instagram_status,tiktok_status,email_password_encrypted,created_at,updated_at";
+const accessDenied = () => isLocalWorkspace()
+  ? NextResponse.json({ error: "Open ACCMAN on this PC through DistroNow Local." }, { status: 403, headers: noStore })
+  : NextResponse.json({ error: "Log in to access your accounts." }, { status: 401, headers: noStore });
 
 function accountForClient<T extends { email_password_encrypted: string | null }>(row: T) {
   const { email_password_encrypted, ...details } = row;
@@ -42,8 +46,8 @@ function accountForClient<T extends { email_password_encrypted: string | null }>
 }
 
 export async function GET(request: Request) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Log in to access your accounts." }, { status: 401, headers: noStore });
+  const owner = await getAccmanOwner(request);
+  if (!owner) return accessDenied();
   const db = createSupabaseAdminClient();
   if (!db) return NextResponse.json({ error: "Account storage is not configured." }, { status: 503, headers: noStore });
 
@@ -54,7 +58,7 @@ export async function GET(request: Request) {
   const searchField = Object.hasOwn(accmanSearchFields, field) ? field as keyof typeof accmanSearchFields : "email";
   let query = db.from("accman_accounts")
     .select(accountColumns, { count: "exact" })
-    .eq("user_id", user.id)
+    .filter("user_id", owner.id === null ? "is" : "eq", owner.id)
     .order("updated_at", { ascending: false })
     .range(page * 50, page * 50 + 49);
   if (search) query = query.ilike(searchField, `%${search.replace(/[\\%_]/g, "\\$&")}%`);
@@ -64,14 +68,15 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Log in to manage your accounts." }, { status: 401, headers: noStore });
+  const owner = await getAccmanOwner(request);
+  if (!owner) return accessDenied();
   if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Open ACCMAN directly to make changes." }, { status: 403, headers: noStore });
   const parsed = actionSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Check the email, usernames, and password." }, { status: 400, headers: noStore });
   const db = createSupabaseAdminClient();
   if (!db) return NextResponse.json({ error: "Account storage is not configured." }, { status: 503, headers: noStore });
   const value = parsed.data;
+  const ownerFilter = owner.id === null ? "is" : "eq";
 
   if (value.action === "import") {
     const emails = value.rows.map((row) => row.email);
@@ -79,7 +84,7 @@ export async function POST(request: Request) {
     let rows;
     try {
       rows = value.rows.map((row) => ({
-        user_id: user.id,
+        user_id: owner.id,
         email: row.email,
         label: row.label,
         device_label: row.deviceLabel ?? "",
@@ -97,9 +102,9 @@ export async function POST(request: Request) {
   }
 
   if (value.action === "reveal") {
-    const rate = checkRateLimit({ scope: "accman-reveal", key: user.id, limit: 20, windowMs: 60_000 });
+    const rate = checkRateLimit({ scope: "accman-reveal", key: owner.id ?? "local", limit: 20, windowMs: 60_000 });
     if (rate.limited) return NextResponse.json({ error: "Too many password requests. Try again shortly." }, { status: 429, headers: noStore });
-    const { data, error } = await db.from("accman_accounts").select("email_password_encrypted").eq("id", value.id).eq("user_id", user.id).maybeSingle();
+    const { data, error } = await db.from("accman_accounts").select("email_password_encrypted").eq("id", value.id).filter("user_id", ownerFilter, owner.id).maybeSingle();
     if (error || !data) return NextResponse.json({ error: "Account not found." }, { status: 404, headers: noStore });
     if (!data.email_password_encrypted) return NextResponse.json({ error: "This account set has no saved password." }, { status: 404, headers: noStore });
     try {
@@ -110,7 +115,7 @@ export async function POST(request: Request) {
   }
 
   if (value.action === "delete") {
-    const { data, error } = await db.from("accman_accounts").delete().eq("id", value.id).eq("user_id", user.id).select("id").maybeSingle();
+    const { data, error } = await db.from("accman_accounts").delete().eq("id", value.id).filter("user_id", ownerFilter, owner.id).select("id").maybeSingle();
     if (error) return NextResponse.json({ error: "Could not delete account." }, { status: 500, headers: noStore });
     if (!data) return NextResponse.json({ error: "Account not found." }, { status: 404, headers: noStore });
     return NextResponse.json({ deleted: true }, { headers: noStore });
@@ -141,8 +146,8 @@ export async function POST(request: Request) {
     ...(encrypted ? { email_password_encrypted: encrypted } : {}),
   };
   const query = value.action === "create"
-    ? db.from("accman_accounts").insert({ ...row, user_id: user.id })
-    : db.from("accman_accounts").update(row).eq("id", value.id).eq("user_id", user.id);
+    ? db.from("accman_accounts").insert({ ...row, user_id: owner.id })
+    : db.from("accman_accounts").update(row).eq("id", value.id).filter("user_id", ownerFilter, owner.id);
   const { data, error } = await query.select(accountColumns).maybeSingle();
   if (error?.code === "23505") return NextResponse.json({ error: "This email is already in your accounts." }, { status: 409, headers: noStore });
   if (error?.code === "23514") return NextResponse.json({ error: "Enter an identity for each platform marked signed in." }, { status: 400, headers: noStore });

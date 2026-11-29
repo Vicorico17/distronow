@@ -5,7 +5,7 @@ import { MetadataReencoder } from "@/components/metadata-reencoder";
 import { AccmanAccountVault } from "@/components/accman-account-vault";
 import { getMarketingModule } from "@/lib/module-catalog";
 import { getCurrentUser } from "@/lib/supabase/auth-server";
-import { isLocalWorkspace } from "@/lib/local-studio";
+import { isLocalAccmanEnabled } from "@/lib/accman-access";
 
 export default async function PublicModulePage({ params }: { params: Promise<{ module: string }> }) {
   const { module: slug } = await params;
@@ -17,7 +17,8 @@ export default async function PublicModulePage({ params }: { params: Promise<{ m
   const next = MODULE_DIRECTORY[index + 1];
   const reencoder = slug === "metadata-reencoder";
   const accman = slug === "accman";
-  const user = accman ? await getCurrentUser() : null;
+  const localAccman = accman && isLocalAccmanEnabled();
+  const user = accman && !localAccman ? await getCurrentUser() : null;
 
   return (
     <main className="module-page">
@@ -51,7 +52,7 @@ export default async function PublicModulePage({ params }: { params: Promise<{ m
           {marketingModule?.records.map((record, index) => <span key={record}><strong>0{index + 1}</strong>{record}</span>)}
         </div>
         {accman ? (
-          <section id="module-tool">{user ? <AccmanAccountVault localDevices={isLocalWorkspace()} /> : <p className="workspace-notice">Log in to manage your account vault. <Link href="/login">Log in →</Link></p>}</section>
+          <section id="module-tool">{localAccman || user ? <AccmanAccountVault localDevices={localAccman} /> : <p className="workspace-notice">Log in to manage your account vault. <Link href="/login">Log in →</Link></p>}</section>
         ) : reencoder ? (
           <section id="module-tool"><MetadataReencoder /></section>
         ) : (

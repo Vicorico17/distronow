@@ -4,7 +4,7 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 
 type AccmanAccountRow = {
   id: string;
-  user_id: string;
+  user_id: string | null;
   email: string | null;
   label: string;
   device_label: string;
