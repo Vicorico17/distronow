@@ -74,7 +74,21 @@ function renderProviders(){const cfg=boot.config;const local=health?.local;const
  {id:'higgsfield',letter:'H',color:'lavender',name:'Higgsfield',state:hf?'configured':'not_connected',label:cfg.hunch_key_saved?'Via HUNCH':hf?'Key saved':'Not connected',value:money(cfg.hf_balance),unit:cfg.hf_balance==null?'Balance not recorded':'Recorded balance',sub:cfg.hf_balance==null?'Image & video models via API':`Manual · updated ${date(cfg.hf_balance_at)}`},
  {id:'runpod_serverless',letter:'S',color:'peach',name:'Runpod Serverless',state:cfg.runpod_key_saved?'configured':'not_connected',label:cfg.runpod_key_saved?'Key saved':'Not connected',value:'FLUX.1 Schnell',unit:'',sub:'Text to image · pay per generation'},
  {id:'runpod',letter:'R',color:'peach',name:'Runpod Pod',state:cloud?.state==='online'?'connected':rp?.state||'not_connected',label:cloud?.state==='online'?'Pod online':rp?.state==='connected'?'Account connected':'Not connected',value:money(rp?.balance),unit:rp?.balance==null?'Account balance unavailable':'Account balance',sub:rp?.state==='connected'?`${money(rp.hourly)} / hour · ComfyUI ${cloud?.state==='online'?'online':'not connected'}`:'Cloud GPU · bring a ComfyUI pod'}];
- $('provider-cards').innerHTML=Object.keys(engineGuides).map(id=>rows.find(row=>row.id===id)).map(r=>`<button type="button" class="provider-card ${$('provider').value===r.id?'selected':''}" aria-pressed="${$('provider').value===r.id}" data-provider="${r.id}"><div class="provider-top"><span class="engine-icon ${r.color}" aria-hidden="true">${r.letter}</span><strong>${r.name}</strong>${badge(r.state,r.label)}</div><div class="provider-value">${esc(r.value)} <small>${esc(r.unit)}</small></div><div class="provider-sub">${esc(r.sub)}</div></button>`).join('');
+ const creationCard = (id) => {
+   const row = rows.find(provider => provider.id === id);
+   const selected = id !== 'local' && $('provider').value === id;
+   const action = id === 'local' ? 'data-go="comfy"' : `data-provider="${id}" aria-pressed="${selected}"`;
+   return `<button type="button" class="provider-card ${selected ? 'selected' : ''}" ${action}>
+     <span class="provider-top"><span class="engine-icon ${row.color}" aria-hidden="true">${row.letter}</span><strong>${row.name}</strong>${badge(row.state,row.label)}</span>
+     <span class="provider-value">${esc(row.value)} <small>${esc(row.unit)}</small></span><span class="provider-sub">${esc(row.sub)}</span>
+   </button>`;
+ };
+ const cloudCard = `<a class="provider-card" href="https://cloud.comfy.org/" target="_blank" rel="noopener noreferrer">
+   <span class="provider-top"><span class="engine-icon lavender" aria-hidden="true">☁</span><strong>Comfy Cloud</strong></span>
+   <span class="provider-value">Open cloud editor ↗</span><span class="provider-sub">Run workflows in your Comfy Cloud account.</span>
+ </a>`;
+ $('provider-cards').innerHTML = creationCard('higgsfield') + cloudCard + creationCard('local');
+ $('runpod-provider-cards').innerHTML = creationCard('runpod_serverless') + creationCard('runpod');
  $('balance-cards').innerHTML=rows.filter(r=>r.id!=='runpod_serverless').map(r=>`<div class="provider-card"><div class="provider-top"><span class="engine-icon ${r.color}">${r.letter}</span><strong>${r.id==='runpod'?'Runpod account':r.name}</strong></div><div class="provider-value">${r.id==='local'?'Local compute':esc(r.value)}</div><p class="provider-sub">${r.id==='local'?'No prepaid balance. Electricity costs not tracked.':esc(r.sub)}</p>${r.id==='higgsfield'?'<a class="text-button" href="https://open.higgsfield.ai/billing" target="_blank" rel="noopener noreferrer">Open billing ↗</a>':''}</div>`).join('');
  const pods=rp?.pods||[];$('pods').innerHTML=pods.length?pods.map(p=>`<div class="pod"><div>${esc(p.name||p.id)}<small>${esc(p.id)}</small></div><div>${badge(p.desiredStatus.toLowerCase(),p.desiredStatus)}</div><div>${money(p.costPerHr)} / hr</div></div>`).join(''):`<div class="empty-mini"><span>◈</span><div>${rp?.state==='connected'?'No pods on this account':'Connect Runpod to see your instances'}<p>${esc(rp?.message||'Provisioning and pod controls are available in the Runpod console.')}</p></div></div>`;
  $('comfy-local-state').textContent = local?.state === 'online' ? 'Online' : local?.state === 'offline' ? 'Offline' : 'Checking';

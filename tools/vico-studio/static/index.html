@@ -20,8 +20,9 @@
  <header><div class="breadcrumb">Workspace <span>/</span> <b id="page-label">Create</b></div><div class="header-right"><span id="sync-label">Connecting…</span><button class="icon-button" id="refresh" title="Refresh connections" aria-label="Refresh connections">↻</button><span class="avatar small">V</span></div></header>
  <main>
   <section id="page-create" class="page">
-   <div class="page-heading"><div><h1>Content generation</h1><p>Generate with local ComfyUI, Runpod, or Higgsfield.</p></div><button class="secondary" data-go="connections">⌘ <span>Manage connections</span></button></div>
-   <div class="provider-grid" id="provider-cards"></div>
+   <div class="page-heading"><div><h1>Content generation</h1><p>Choose where to create.</p></div><button class="secondary" data-go="connections">⌘ <span>Manage connections</span></button></div>
+   <div class="provider-grid" id="provider-cards" aria-label="Generation platforms"></div>
+   <details class="runpod-options"><summary>Runpod options</summary><div class="provider-grid" id="runpod-provider-cards"></div></details>
    <div class="creation-grid">
     <section class="panel composer"><div class="panel-heading"><h2>New generation</h2><button class="secondary" type="button" data-go="models">Browse models and workflows</button></div>
      <div class="field">
@@ -61,7 +62,7 @@
    </div>
   </section>
   <section id="page-comfy" class="page" hidden>
-    <div class="page-heading"><div><h1>ComfyUI</h1><p>Start with a local template, import a workflow, or open the full editor.</p></div></div>
+    <div class="page-heading"><div><h1>ComfyUI Local</h1><p>Open your local editor, import a workflow, or start with a template.</p></div></div>
     <div class="comfy-workspace-grid">
       <section class="panel" aria-labelledby="comfy-local-heading">
         <div class="panel-heading"><h2 id="comfy-local-heading">Local GPU</h2><span id="comfy-local-state" class="pill">Checking</span></div>
