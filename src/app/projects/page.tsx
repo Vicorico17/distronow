@@ -20,6 +20,11 @@ function formatDate(value: string) {
   }).format(new Date(value));
 }
 
+function httpWebsite(value: string) {
+  const url = URL.parse(value);
+  return url && (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password ? url.href : null;
+}
+
 export default async function ProjectsPage() {
   const user = await getCurrentUser();
   const anonymousOwnerId = await getAnonymousOwnerId();
@@ -45,8 +50,7 @@ export default async function ProjectsPage() {
         <div className="selection-header">
           <div>
             <p className="eyebrow">{user ? "Your account" : "Anonymous projects"}</p>
-            <h1>Marketing OS</h1>
-            <p className="projects-intro">One main app for your brand, content, distribution, acquisition, and learning loop.</p>
+            <h1>Projects</h1>
           </div>
           <Link className="primary-action" href={local ? "/projects/new-local" : "/"}>
             {local ? "Create a brand workspace" : "Add brand"}
@@ -55,14 +59,18 @@ export default async function ProjectsPage() {
 
         <div className="project-list">
           {projects.length ? (
-            projects.slice(0, 1).map((project) => {
+            projects.map((project) => {
               const colors = colorEntries(project.brandColors);
+              const path = `/projects/${project.id}`;
+              const website = httpWebsite(project.websiteUrl);
 
               return (
                 <article className="project-list-card" key={project.id}>
-                  <Link className="project-card-link" href={`/projects/${project.id}/workspace`}>
-                    <span>Main marketing workspace · {project.domain}</span>
-                    <strong>{project.name ?? project.domain}</strong>
+                  <div className="project-list-details">
+                    <Link className="project-card-link" href={`${path}/workspace`}>
+                      <strong>{project.name ?? project.domain}</strong>
+                    </Link>
+                    {website ? <a href={website} target="_blank" rel="noopener noreferrer">{project.domain} ↗</a> : <span>{project.domain}</span>}
                     {colors.length ? (
                       <div className="project-color-row" aria-label="Saved brand colors">
                         {colors.slice(0, 6).map(([name, value]) => (
@@ -74,7 +82,12 @@ export default async function ProjectsPage() {
                       {project.language ? `${project.language} · ` : null}
                       Updated {formatDate(project.updatedAt)}
                     </small>
-                  </Link>
+                    <div className="project-list-links">
+                      <Link href={`${path}/workspace`}>Workspace</Link>
+                      <Link href={`${path}/assets`}>Assets</Link>
+                      <Link href={`${path}/status`}>Status board</Link>
+                    </div>
+                  </div>
                   <ProjectDeleteButton projectId={project.id} projectName={project.name ?? project.domain} />
                 </article>
               );
@@ -85,29 +98,9 @@ export default async function ProjectsPage() {
                 <h3>No brand workspaces yet</h3>
                 <p>{local ? "Enter your brand details to create a workspace." : "Extract a website to create the first workspace."}</p>
               </div>
-              <Link className="primary-action" href={local ? "/projects/new-local" : "/"}>
-                Add brand
-              </Link>
             </div>
           )}
         </div>
-        {projects.length > 1 ? (
-          <details className="archived-projects">
-            <summary>Show {projects.length - 1} other brand workspace{projects.length === 2 ? "" : "s"}</summary>
-            <div className="project-list archived-project-list">
-              {projects.slice(1).map((project) => (
-                <article className="project-list-card" key={project.id}>
-                  <Link className="project-card-link" href={`/projects/${project.id}/workspace`}>
-                    <span>{project.domain}</span>
-                    <strong>{project.name ?? project.domain}</strong>
-                    <small>Updated {formatDate(project.updatedAt)}</small>
-                  </Link>
-                  <ProjectDeleteButton projectId={project.id} projectName={project.name ?? project.domain} />
-                </article>
-              ))}
-            </div>
-          </details>
-        ) : null}
       </section>
     </main>
   );

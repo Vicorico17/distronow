@@ -522,7 +522,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('X-Frame-Options', 'DENY')
         self.send_header('Referrer-Policy', 'no-referrer')
         ancestors = PARENT_ORIGIN if embedded else "'none'"
-        self.send_header('Content-Security-Policy', f"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https:; media-src 'self' https:; connect-src 'self'; frame-ancestors {ancestors}; base-uri 'none'; form-action 'self'")
+        self.send_header('Content-Security-Policy', f"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; media-src 'self' https:; connect-src 'self'; frame-ancestors {ancestors}; base-uri 'none'; form-action 'self'")
         self.end_headers()
         self.wfile.write(raw)
 
@@ -567,7 +567,8 @@ class Handler(BaseHTTPRequestHandler):
                 req = Request(base + '/view?' + urlencode(out['query']), headers=headers)
                 with build_opener(NoRedirect).open(req, timeout=60) as r:
                     return self.send(r.read(200_000_000), content_type=r.headers.get('Content-Type', 'application/octet-stream'))
-            static = {'/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css'}
+            static = {'/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css',
+                      '/preset-previews.png': 'preset-previews.png'}
             if path not in static:
                 return self.send({'error': 'Not found'}, 404)
             file = ROOT / 'static' / static[path]

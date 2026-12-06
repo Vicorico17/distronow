@@ -8,6 +8,32 @@
 @media(max-width:1220px){#provider-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){#provider-cards{grid-template-columns:1fr}}
 
+.preset-panel{margin-bottom:20px}
+.preset-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:12px}
+.preset-card{min-width:0}
+.preset-use{width:100%;height:100%;padding:0;display:block;text-align:left;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:11px;overflow:hidden}
+.preset-use:not(:disabled):hover,.preset-use:focus-visible{border-color:var(--mint)}
+.preset-use:disabled{opacity:.7}
+.preset-preview{aspect-ratio:1;display:grid;place-items:center;overflow:hidden;background-color:#303932;color:var(--mint);font-size:30px}
+.preset-preview[data-preset-art]{background-image:url("/preset-previews.png");background-size:300% 200%}
+.preset-preview[data-preset-art="product"]{background-position:0 0}
+.preset-preview[data-preset-art="social"]{background-position:50% 0}
+.preset-preview[data-preset-art="hero"]{background-position:100% 0}
+.preset-preview[data-preset-art="type"]{background-position:0 100%}
+.preset-preview[data-preset-art="video"]{background-position:50% 100%}
+.preset-preview[data-preset-art="campaign"]{background-position:100% 100%}
+.preset-preview img{width:100%;height:100%;object-fit:cover}
+.preset-info{display:grid;gap:4px;padding:12px;overflow-wrap:anywhere}
+.preset-info small,.cost-comparison small{color:var(--muted)}
+#preset-dialog{width:min(480px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto}
+#preset-dialog h2,.cost-comparison h2{margin-bottom:12px;font-size:1.15rem}
+.cost-comparison dl{margin:0}
+.cost-comparison dl>div{padding:10px 0;border-bottom:1px solid var(--line)}
+.cost-comparison dt{font-weight:700}
+.cost-comparison dd{margin:4px 0;font-weight:600;color:var(--mint)}
+.cost-comparison .field{margin:9px 0 0}
+.cost-comparison .field input{max-width:145px}
+
 .model-toolbar{display:flex;flex-wrap:wrap;align-items:end;gap:10px;max-width:660px;margin-bottom:18px}
 .model-toolbar label{flex:1 1 240px;min-width:0}
 .model-toolbar label>span{display:block;color:var(--muted);font-size:12px;margin-bottom:8px}

@@ -22,6 +22,22 @@
   <section id="page-create" class="page">
    <div class="page-heading"><div><h1>Content generation</h1><p>Choose where to create.</p></div><button class="secondary" data-go="connections">⌘ <span>Manage connections</span></button></div>
    <div class="provider-grid" id="provider-cards" aria-label="Generation platforms"></div>
+   <section class="panel preset-panel" id="higgsfield-presets" aria-labelledby="presets-title" hidden>
+    <div class="panel-heading"><h2 id="presets-title">Higgsfield presets</h2><button class="secondary" type="button" id="add-preset">Add preset</button></div>
+    <div class="preset-grid" id="preset-gallery"></div>
+   </section>
+   <dialog id="preset-dialog" aria-labelledby="add-preset-title">
+    <form id="preset-form">
+     <h2 id="add-preset-title">Add a preset</h2>
+     <label class="field">Name<input id="preset-name" required maxlength="80"></label>
+     <label class="field">Higgsfield model<select id="preset-model" required></select></label>
+     <label class="field">Prompt<textarea id="preset-prompt" rows="4" required maxlength="4000"></textarea></label>
+     <label class="field">Preview image (optional)<input id="preset-image" type="file" accept="image/png,image/jpeg,image/webp"></label>
+     <p class="footnote">Saved in this browser.</p>
+     <p class="footnote" id="preset-error" role="status"></p>
+     <div class="model-actions"><button class="secondary" id="cancel-preset" type="button">Cancel</button><button class="primary" type="submit">Save preset</button></div>
+    </form>
+   </dialog>
    <div class="creation-grid">
     <section class="panel composer"><div class="panel-heading"><h2>New generation</h2><button class="secondary" type="button" data-go="models">Browse models and workflows</button></div>
      <div class="field">
@@ -33,7 +49,6 @@
      <form id="generate-form">
       <div class="field"><label for="provider">Run with</label><select id="provider"><option value="local">ComfyUI · This computer</option><option value="runpod_serverless">Runpod Serverless · FLUX.1 Schnell</option><option value="runpod">ComfyUI · Runpod Pod</option><option value="higgsfield">Higgsfield · Cloud API</option></select></div>
       <div class="field" id="serverless-fields" hidden><label for="serverless-ratio">Image aspect ratio</label><select id="serverless-ratio"><option>1:1</option><option>4:3</option><option>3:4</option><option>16:9</option><option>9:16</option></select><small>FLUX.1 Schnell creates one image from your text prompt.</small><a class="text-button" href="https://www.runpod.io/pricing" target="_blank" rel="noopener noreferrer">Runpod pricing ↗</a></div>
-      <div class="field"><label for="creative-template">Creative template</label><div class="form-row"><select id="creative-template"><option value="">Choose a template</option></select><button class="secondary" id="apply-template" type="button" disabled>Use template</button></div></div>
       <div id="hf-fields" hidden>
         <div class="field"><label for="model">Higgsfield model <button type="button" class="text-button" data-go="models">Browse models</button></label><select id="model"></select><small id="model-desc"></small></div>
         <div class="form-row" id="legacy-model-fields"><div class="field"><label for="ratio">Aspect ratio</label><select id="ratio"></select></div><div class="field"><label for="resolution">Resolution</label><select id="resolution"></select></div><div class="field" id="duration-field"><label for="duration">Duration</label><select id="duration"></select></div></div>
@@ -51,6 +66,15 @@
      </form>
     </section>
     <div class="right-column">
+     <section class="panel cost-comparison" id="higgsfield-costs" aria-labelledby="compare-costs-title" hidden>
+      <h2 id="compare-costs-title">Compare generation costs</h2>
+      <dl>
+       <div><dt>Higgsfield API</dt><dd>$1.32 for 5 seconds at 720p</dd><small>Seedance 2.5 Text to Video. Different models and settings have different rates. <a href="https://open.higgsfield.ai/models/bytedance/seedance-2.5/text-to-video" target="_blank" rel="noopener noreferrer">Model pricing ↗</a></small></div>
+       <div><dt>Comfy Cloud</dt><dd><output id="cloud-cost"></output></dd><small>Standard GPU runtime estimate. Plan fees and Partner Node credits are excluded. <a href="https://support.comfy.org/articles/5846341390-how-credits-work-in-comfy" target="_blank" rel="noopener noreferrer">Credit rates ↗</a></small><label class="field">Estimated GPU runtime in seconds<input id="cloud-runtime" type="number" min="0" max="3600" value="45" step="1"></label></div>
+       <div><dt>ComfyUI Local</dt><dd>$0 provider fee for local workflows</dd><small>Electricity and hardware still cost money. Paid Partner Nodes use credits. <a href="https://comfy.org/pricing/" target="_blank" rel="noopener noreferrer">Comfy pricing ↗</a></small></div>
+      </dl>
+      <p class="footnote">Higgsfield charges for output seconds. Comfy Cloud charges for active GPU time, which varies by workflow.</p>
+     </section>
      <section class="panel engine-guide" aria-labelledby="engine-guide-title">
       <h2 id="engine-guide-title">Test local ComfyUI</h2>
       <ol id="engine-guide-steps"></ol>

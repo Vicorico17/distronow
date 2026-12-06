@@ -371,9 +371,6 @@ nav span {
 .companion-app-grid span { color: #d7e4dc; font-size: 12px; }
 .companion-app-grid small { color: #9eb6a9; font-size: 10px; margin-top: 10px; }
 .projects-intro { color: var(--muted); margin: 10px 0 0; max-width: 520px; }
-.archived-projects { margin-top: 18px; }
-.archived-projects summary { color: var(--accent-strong); cursor: pointer; font-size: 13px; font-weight: 800; list-style-position: inside; }
-.archived-project-list { margin-top: 12px; }
 .content-library-page { min-height: 100vh; }
 .content-library-shell { margin: 0 auto; max-width: 1240px; padding: 58px 32px 80px; }
 .content-library-heading { align-items: end; display: flex; gap: 28px; justify-content: space-between; }
@@ -2657,6 +2654,30 @@ code {
 
 .project-list-card:hover {
   border-color: var(--accent);
+}
+
+.project-list-details {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.project-list-details > small {
+  color: var(--muted);
+}
+
+.project-list-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 3px;
+}
+
+.project-list-links a {
+  color: var(--accent-strong);
+  font-weight: 700;
 }
 
 .project-card-link {

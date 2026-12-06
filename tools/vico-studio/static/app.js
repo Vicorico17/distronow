@@ -59,6 +59,13 @@ const templates = [
   { id: 'video', title: '3-second product clip', endpoint: 'kling-video/v4.0-flash/text-to-video', fallback: 'kling4flash', settings: { duration: 3, aspect_ratio: '9:16', resolution: '720p' }, prompt: 'A 3-second vertical clip of [product] on a studio pedestal. A single smooth push-in reveals the texture as a soft highlight moves across the surface. Keep the product shape and placement consistent.' },
   { id: 'campaign', title: '2K campaign visual', endpoint: 'kling-image/v4.0/text-to-image', settings: { resolution: '2k', aspect_ratio: '4:3' }, prompt: 'Create a campaign visual for [product] for [audience]. Convey [main benefit] with one clear visual idea, match [brand colors], and reserve a clean area for the call to action.' },
 ];
+const presetStorageKey = 'vico-higgsfield-presets-v1';
+let customPresets = [];
+try {
+  const saved = JSON.parse(localStorage.getItem(presetStorageKey) || '[]');
+  if (Array.isArray(saved)) customPresets = saved.filter(item => item && typeof item.id === 'string' &&
+    typeof item.title === 'string' && typeof item.prompt === 'string' && typeof item.endpoint === 'string');
+} catch { /* The built-in presets are still available. */ }
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = value => value == null ? '—' : '$'+Number(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:4});
 const date = value => value ? new Date(value).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}) : 'Not yet synced';
@@ -224,6 +231,8 @@ function providerChanged() {
   const provider = $('provider').value;
   const comfy = usesComfy(provider);
   $('hf-fields').hidden = provider !== 'higgsfield';
+  $('higgsfield-presets').hidden = provider !== 'higgsfield';
+  $('higgsfield-costs').hidden = provider !== 'higgsfield';
   $('serverless-fields').hidden = provider !== 'runpod_serverless';
   $('comfy-fields').hidden = !comfy;
   $('quick-comfy').hidden = provider !== 'local';
@@ -404,15 +413,29 @@ function populateModelPicker() {
   $('model').replaceChildren(...groups.filter(group => group.children.length));
   if (options.some(model => (model.endpoint || model.id) === previous)) $('model').value = previous;
   else if (catalog?.models.some(model => model.endpoint === 'higgsfield-ai/soul/v2/standard')) $('model').value = 'higgsfield-ai/soul/v2/standard';
-  const choice = $('creative-template').value;
-  $('creative-template').replaceChildren(new Option('Choose a template', ''), ...templates.filter(template =>
-    options.some(model => model.endpoint === template.endpoint || model.id === template.fallback && !!template.fallback)
-  ).map(template => new Option(template.title, template.id)));
-  $('creative-template').value = choice;
-  if (!$('creative-template').selectedOptions.length) $('creative-template').value = '';
-  $('apply-template').disabled = !$('creative-template').value;
+  renderPresets(options);
   renderModelFields();
   renderCatalog();
+}
+
+function presetModel(template, models = studioModels()) {
+  return models.find(model => (model.endpoint || model.id) === template.endpoint)
+    || models.find(model => model.id && model.id === template.fallback);
+}
+
+function renderPresets(models = studioModels()) {
+  const cards = [...customPresets, ...templates].map(template => {
+    const model = presetModel(template, models);
+    const photo = /^data:image\/jpeg;base64,[a-z0-9+/=]+$/i.test(template.photo || '') ? template.photo : '';
+    const builtIn = templates.includes(template);
+    return `<article class="preset-card">
+      <button type="button" class="preset-use" data-use-preset="${esc(template.id)}" ${model ? '' : 'disabled'}>
+        <span class="preset-preview" ${builtIn ? `data-preset-art="${esc(template.id)}"` : ''} aria-hidden="true">${photo ? `<img alt="" src="${photo}">` : builtIn ? '' : '✦'}</span>
+        <span class="preset-info"><strong>${esc(template.title)}</strong><small>${esc(model ? model.name : 'Model connection required')}</small></span>
+      </button>
+    </article>`;
+  });
+  $('preset-gallery').innerHTML = cards.join('');
 }
 
 async function loadCatalog() {
@@ -603,23 +626,88 @@ $('model-library').addEventListener('click', event => {
 });
 $('catalog-fields').addEventListener('input', resetEstimate);
 $('serverless-ratio').addEventListener('change', resetEstimate);
-$('creative-template').addEventListener('change', () => {
-  $('apply-template').disabled = !$('creative-template').value;
-});
-$('apply-template').addEventListener('click', () => {
-  const template = templates.find(item => item.id === $('creative-template').value);
+$('preset-gallery').addEventListener('click', event => {
+  const id = event.target.closest('[data-use-preset]')?.dataset.usePreset;
+  const template = [...customPresets, ...templates].find(item => item.id === id);
   if (!template) return;
-  const model = catalog?.models.some(item => item.endpoint === template.endpoint) ? template.endpoint : template.fallback;
+  const model = presetModel(template);
   if (!model) return;
-  selectStudioModel(model);
+  selectStudioModel(model.endpoint || model.id);
   $('prompt').value = template.prompt;
-  for (const [name, value] of Object.entries(template.settings)) {
+  for (const [name, value] of Object.entries(template.settings || {})) {
     const control = currentModel() ? $('model-field-' + name) : $(name === 'aspect_ratio' ? 'ratio' : name);
     if (control) control.value = String(value);
   }
   resetEstimate();
   $('prompt').focus();
 });
+
+$('add-preset').addEventListener('click', () => {
+  const select = $('preset-model');
+  select.replaceChildren(...studioModels().filter(model => !model.fields || model.fields.prompt)
+    .sort(byModelName).map(model => new Option(modelLabel(model), model.endpoint || model.id)));
+  if (Array.from(select.options).some(option => option.value === $('model').value)) select.value = $('model').value;
+  $('preset-name').value = '';
+  $('preset-prompt').value = $('prompt').value.slice(0, 4000);
+  $('preset-image').value = '';
+  $('preset-error').textContent = '';
+  $('preset-dialog').showModal();
+});
+$('cancel-preset').addEventListener('click', () => $('preset-dialog').close());
+
+async function presetThumbnail(file) {
+  if (!file) return '';
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 12 * 1024 * 1024) {
+    throw new Error('Choose a PNG, JPEG, or WebP under 12 MB.');
+  }
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if (!bitmap) throw new Error('The preview image could not be opened.');
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 320;
+    const side = Math.min(bitmap.width, bitmap.height);
+    canvas.getContext('2d').drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 320, 320);
+    return canvas.toDataURL('image/jpeg', 0.8);
+  } finally { bitmap.close(); }
+}
+
+$('preset-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = event.submitter;
+  if (button.disabled) return;
+  const title = $('preset-name').value.trim();
+  const prompt = $('preset-prompt').value.trim();
+  if (!title || !prompt) {
+    $('preset-error').textContent = 'Enter a name and a prompt.';
+    return;
+  }
+  button.disabled = true;
+  try {
+    const endpoint = $('preset-model').value;
+    const photo = await presetThumbnail($('preset-image').files[0]);
+    const next = [{ id: crypto.randomUUID(), title, endpoint, prompt, photo }, ...customPresets];
+    try { localStorage.setItem(presetStorageKey, JSON.stringify(next)); }
+    catch { throw new Error('Could not save this preset. Check that browser storage is enabled and has space.'); }
+    customPresets = next;
+    renderPresets();
+    $('preset-dialog').close();
+    toast('Preset saved.');
+  } catch (issue) { $('preset-error').textContent = issue.message; }
+  finally { button.disabled = false; }
+});
+
+function renderCloudCost() {
+  const runtime = $('cloud-runtime');
+  const seconds = runtime.valueAsNumber;
+  if (!runtime.validity.valid || !Number.isFinite(seconds)) {
+    $('cloud-cost').textContent = 'Enter 0–3,600 seconds to estimate.';
+    return;
+  }
+  const credits = 0.266 * seconds;
+  $('cloud-cost').textContent = `${credits.toFixed(2)} credits · about ${money(credits / 211)}`;
+}
+$('cloud-runtime').addEventListener('input', renderCloudCost);
+renderCloudCost();
 document.addEventListener('click',event=>{const nav=event.target.closest('[data-page],[data-go]');if(nav)page(nav.dataset.page||nav.dataset.go);const provider=event.target.closest('[data-provider]');if(provider){$('provider').value=provider.dataset.provider;providerChanged();}const reuse=event.target.closest('[data-reuse]');if(reuse){const job=jobs.find(j=>j.id===reuse.dataset.reuse);$('prompt').value=job.prompt;marketingBrief=job.campaign||null;$('marketing-brief').value='';renderMarketingBrief();resetEstimate();updateReady();page('create');toast('Prompt copied. Choose your provider and workflow before running.');}});
 $('provider').addEventListener('change',providerChanged);$('model').addEventListener('change',renderModelFields);['prompt','ratio','resolution','duration'].forEach(id=>$(id).addEventListener('input',resetEstimate));$('job-filter').addEventListener('change',renderJobs);$('refresh').addEventListener('click',refresh);
 $('prompt-node').addEventListener('change',()=>{$('prompt-help').textContent=$('prompt-node').value?'Replaces only the selected text node':'Optional note; workflow inputs stay unchanged';if($('prompt-node').value&&!marketingBrief&&(!preparedShot||$('prompt').value!==preparedShot))$('prompt').value=workflow[$('prompt-node').value].inputs.text;updateReady();});
