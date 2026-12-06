@@ -18,11 +18,11 @@ const sections = [
 ] as const;
 
 const presentation: Record<string, Partial<HubModule>> = {
-  "content-studio": { name: "Content Creation", description: "Create posts, scripts, images, videos, and campaigns using your brand and audience.", route: "assets", action: "Open Content Creation" },
+  "content-studio": { name: "Brand & Audience Definition", description: "Define your brand and audience, plan the campaign strategy, and write copy, hooks, and scripts.", route: "assets", action: "Open Brand & Audience Definition" },
   "growth-suite": { name: "Growth Suite", description: "Research markets, draft landing pages, plan campaigns, and review results.", route: "growth", action: "Open Growth Suite" },
   "leads-finder": { description: "Find potential buyers, review outreach, and track conversations.", route: "leads-finder" },
-  production: { name: "Vico Studio", description: "Generate images and video with local ComfyUI, RunPod, or Higgsfield.", route: "production", action: "Open Vico Studio", status: "Local workspace" },
-  "video-generation": { name: "AI Video", description: "Explore video-generation options and produce product videos in Content Creation.", status: "Partially connected" },
+  production: { name: "Vico Studio Generation", description: "Generate images and video with local ComfyUI, RunPod, or Higgsfield.", route: "production", action: "Open Vico Studio Generation", status: "Local workspace" },
+  "video-generation": { name: "AI Video", description: "Explore video-generation options and produce product videos in the campaign workspace.", status: "Partially connected" },
   clipro: { name: "Video Clipping", description: "Explore ClipRO’s workflow for turning long videos into short clips.", status: "Workflow guide" },
   "content-library": { name: "Content Playbooks", description: "Browse proven formats, hooks, angles, and publishing approaches.", route: "content-library" },
   "metadata-reencoder": { name: "Image Re-encoder", description: "Re-encode an image locally in your browser.", status: "Browser tool" },

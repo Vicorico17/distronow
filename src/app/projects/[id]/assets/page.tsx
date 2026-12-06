@@ -43,6 +43,9 @@ export default async function AssetsPage({ params }: AssetsPageProps) {
           <Link className="nav-action" href={`/projects/${project.id}/workspace`}>
             Marketing OS
           </Link>
+          <Link className="nav-action" href={`/projects/${project.id}/status`}>
+            Campaign status board
+          </Link>
           <Link className="nav-action" href="/process">
             Process
           </Link>

@@ -21,9 +21,29 @@ type AccmanAccountRow = {
   updated_at: string;
 };
 
+type GrowthJobRow = {
+  id: string;
+  project_id: string;
+  module: "growth";
+  record_type: "job";
+  external_id: string;
+  name: string;
+  status: "running" | "review" | "approved" | "archived" | "failed";
+  source_repo: string;
+  payload: Json;
+  created_at: string;
+  updated_at: string;
+};
+
 export type Database = {
   public: {
     Tables: {
+      growth_jobs: {
+        Row: GrowthJobRow;
+        Insert: Partial<GrowthJobRow> & Pick<GrowthJobRow, "project_id" | "external_id" | "name" | "status">;
+        Update: Partial<GrowthJobRow>;
+        Relationships: [];
+      };
       accman_accounts: {
         Row: AccmanAccountRow;
         Insert: Partial<AccmanAccountRow> & Pick<AccmanAccountRow, "user_id" | "instagram_username" | "tiktok_username">;

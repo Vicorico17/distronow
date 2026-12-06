@@ -1300,7 +1300,7 @@ export function AssetSelectionPanel({
         </div>
         <div className="creation-tools">
           <div className="creation-tools-heading">
-            <strong>Content creation tools</strong>
+            <strong>Campaign tools</strong>
             <span>Available in this workspace</span>
           </div>
           <div className="creation-tools-grid">
@@ -1885,7 +1885,7 @@ export function AssetSelectionPanel({
   return (
     <section className="asset-workspace-layout">
       <aside className="asset-context-sidebar">
-        <p className="eyebrow">Content workspace</p>
+        <p className="eyebrow">Brand &amp; Audience Definition</p>
         <h1>{projectTitle}</h1>
         <p>{projectDescription}</p>
         <div className="asset-context-meta">

@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Vico Studio — Content workspace</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Vico Studio Generation</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
 <body>
 <aside class="sidebar">
- <a class="brand" href="#create"><span class="brand-mark">v.</span><span>vico<span class="brand-light">studio</span></span></a>
+ <a class="brand" href="#create" aria-label="Vico Studio Generation"><span class="brand-mark" aria-hidden="true">v.</span><span class="brand-name">Vico Studio <span class="brand-light">Generation</span></span></a>
  <div class="workspace-label">PERSONAL WORKSPACE <span>⌄</span></div>
  <nav aria-label="Main navigation">
   <button data-page="create" class="nav active"><span>✧</span> Create <small>01</small></button>
@@ -23,7 +23,7 @@
    <div class="page-heading"><div><h1>Content generation</h1><p>Generate with local ComfyUI, Runpod, or Higgsfield.</p></div><button class="secondary" data-go="connections">⌘ <span>Manage connections</span></button></div>
    <div class="provider-grid" id="provider-cards"></div>
    <div class="creation-grid">
-    <section class="panel composer"><div class="panel-heading"><h2>New generation</h2><span class="tag">STUDIO</span></div>
+    <section class="panel composer"><div class="panel-heading"><h2>New generation</h2><button class="secondary" type="button" data-go="models">Browse models and workflows</button></div>
      <div class="field">
       <label for="marketing-brief">DistroNow campaign brief</label>
       <input id="marketing-brief" type="file" accept=".json,application/json">
@@ -77,12 +77,15 @@
     </div>
   </section>
   <section id="page-models" class="page" hidden>
-    <div class="page-heading"><div><h1>Models and workflows</h1><p>Choose an operation and where to run it.</p></div><button class="secondary" data-go="connections">Manage connections</button></div>
-    <div class="model-toolbar"><label for="model-search"><span>Search models</span><input id="model-search" type="search" placeholder="Model name or operation"></label></div>
-    <div class="model-filter"><span>Run on</span><div id="model-runtimes" class="model-operations" role="group" aria-label="Filter by provider"></div></div>
-    <div class="model-filter"><span>Operation</span>
-    <div id="model-operations" class="model-operations" role="group" aria-label="Filter by input and output"></div>
+    <div class="page-heading"><div><h1>Models and workflows</h1><p>Choose what you want to make, then pick where to run it.</p></div><button class="secondary" data-go="connections">Manage connections</button></div>
+    <div class="model-filter"><span>Workflow</span>
+      <div id="model-operations" class="model-operations" role="group" aria-label="Filter by input and output"></div>
     </div>
+    <div class="model-toolbar">
+      <label for="model-search"><span>Search models</span><input id="model-search" type="search" placeholder="Model name or operation"></label>
+      <button type="button" class="secondary" id="reload-model-catalog">Refresh catalog</button>
+    </div>
+    <div class="model-filter"><span>Run on</span><div id="model-runtimes" class="model-operations" role="group" aria-label="Filter by provider"></div></div>
     <p id="catalog-status" class="catalog-status" role="status"></p>
     <div id="model-library"></div>
   </section>
@@ -106,7 +109,7 @@
     <section class="panel"><div class="panel-heading"><h2>Hush · Higgslaunch</h2><span class="engine-icon neutral">↗</span></div><p>Open your Higgslaunch workspace from here. Its balance and generation API are not connected yet.</p><div class="field"><label for="hush-url">Workspace URL</label><input id="hush-url" type="url" placeholder="https://higgslaunch.com"></div><button type="button" id="open-hush" class="secondary">Open Higgslaunch ↗</button><div class="security-note"><span>⌘</span><div><strong>Keys stay on this computer</strong><p>Saved keys use Windows account encryption. They are never returned to the browser. Environment keys take priority over saved keys.</p></div></div></section>
    </div><div class="save-bar"><span id="save-state">Changes apply when saved.</span><button class="primary" id="save-connections" type="submit">Save connections ↗</button></div></form>
   </section>
- </main><footer>VICO STUDIO <span>Made for your next idea.</span><span id="footer-status">Local workspace · 127.0.0.1</span></footer>
+ </main><footer>VICO STUDIO GENERATION <span>Made for your next idea.</span><span id="footer-status">Local workspace · 127.0.0.1</span></footer>
 </div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <dialog id="confirm-dialog"><form method="dialog"><div class="eyebrow">READY WHEN YOU ARE</div><h2>Start this generation?</h2><p id="confirm-copy"></p><div class="dialog-actions"><button class="secondary" value="cancel">Keep editing</button><button class="primary" value="start">Start generation ↗</button></div></form></dialog>

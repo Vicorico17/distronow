@@ -102,7 +102,7 @@ export function GrowthDashboard({ projectId, demo = false, localText = false }: 
           <button disabled={busy || job.status !== "review" || content !== job.payload.content} onClick={() => void act({ action: "status", id: job.id, version: job.updated_at, status: "approved" })}>Approve saved version</button>
           <button disabled={busy || job.status === "review"} onClick={() => void act({ action: "status", id: job.id, version: job.updated_at, status: "review" })}>Return to review</button>
           <button disabled={busy || job.status === "archived"} onClick={() => void act({ action: "status", id: job.id, version: job.updated_at, status: "archived" })}>Archive</button><button onClick={download}>Export saved version</button>
-          {!demo && job.payload.workflow === "production-brief" && <button disabled={busy || job.status !== "approved" || content !== job.payload.content} onClick={exportProductionBrief}>Export for Vico Studio</button>}
+          {!demo && job.payload.workflow === "production-brief" && <button disabled={busy || job.status !== "approved" || content !== job.payload.content} onClick={exportProductionBrief}>Export for Vico Studio Generation</button>}
         </div>
         <h3>Sources</h3>{job.payload.sources.length ? <ul>{job.payload.sources.map((source) => <li key={source.url}><a href={source.url} target="_blank" rel="noreferrer">{source.title}</a></li>)}</ul> : <p>Based on supplied material; no independent web citations.</p>}
         <details><summary>Run details & review history</summary><p>Model: {job.payload.model}. Tokens: {job.payload.inputTokens} input / {job.payload.outputTokens} output.</p><ul>{job.payload.history.map((item, index) => <li key={index}>{item.at}: {item.action}</li>)}</ul></details>

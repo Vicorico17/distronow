@@ -14,5 +14,5 @@ export default async function WorkspacePage({ params }: { params: Promise<{ id: 
   if (!workspace) notFound();
 
   const projectName = workspace.latestExtraction.title ?? workspace.project.name ?? workspace.project.domain;
-  return <ModuleHub {...getModuleHub(id, getLocalStudioUrl())} projectName={projectName} />;
+  return <ModuleHub {...getModuleHub(id, getLocalStudioUrl())} projectName={projectName} projectId={id} />;
 }

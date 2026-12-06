@@ -8,11 +8,11 @@ type StudioJob = { id: string; status: string; outputs?: { kind: string }[] };
 
 export async function generateLocalImage(prompt: string, aspect: "square" | "portrait" | "landscape") {
   const studio = getLocalStudioUrl();
-  if (!studio) throw new Error("Start Vico Studio from the DistroNow Local launcher to generate images.");
+  if (!studio) throw new Error("Start Vico Studio Generation from the DistroNow Local launcher to generate images.");
   const get = async (path: string) => {
     const response = await fetch(studio + path, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(8000) })
-      .catch(() => { throw new Error("Vico Studio is unavailable. Start the local studio and try again."); });
-    if (!response.ok) throw new Error("Vico Studio could not read the local ComfyUI connection.");
+      .catch(() => { throw new Error("Vico Studio Generation is unavailable. Start the local studio and try again."); });
+    if (!response.ok) throw new Error("Vico Studio Generation could not read the local ComfyUI connection.");
     return response;
   };
   const models = await (await get("/api/models?provider=local")).json() as { folder: string; name: string }[];
@@ -20,7 +20,7 @@ export async function generateLocalImage(prompt: string, aspect: "square" | "por
     throw new Error("Install the Stable Diffusion 1.5 checkpoint in local ComfyUI to generate project images.");
   }
   const { token } = await (await get("/api/bootstrap")).json();
-  if (typeof token !== "string" || !token) throw new Error("Could not connect securely to Vico Studio.");
+  if (typeof token !== "string" || !token) throw new Error("Could not connect securely to Vico Studio Generation.");
 
   const [width, height] = aspect === "portrait" ? [448, 704] : aspect === "landscape" ? [704, 448] : [512, 512];
   const workflow = {
@@ -36,10 +36,10 @@ export async function generateLocalImage(prompt: string, aspect: "square" | "por
     method: "POST", headers: { "Content-Type": "application/json", "X-Studio-Token": token },
     body: JSON.stringify({ provider: "local", prompt, prompt_node: "2", workflow, workflow_name: "DistroNow project image" }),
     redirect: "error", signal: AbortSignal.timeout(65000),
-  }).catch(() => { throw new Error("Check Vico Studio Generations for the submitted image."); });
-  if (!submitted.ok) throw new Error("Vico Studio could not queue the local image.");
+  }).catch(() => { throw new Error("Check Generations in Vico Studio Generation for the submitted image."); });
+  if (!submitted.ok) throw new Error("Vico Studio Generation could not queue the local image.");
   let job = await submitted.json() as StudioJob;
-  if (!/^[a-f0-9]{32}$/.test(job.id)) throw new Error("Vico Studio returned an invalid job reference.");
+  if (!/^[a-f0-9]{32}$/.test(job.id)) throw new Error("Vico Studio Generation returned an invalid job reference.");
 
   const deadline = Date.now() + 90000;
   while (["queued", "submitting", "running", "in_progress"].includes(job.status) && Date.now() < deadline) {
@@ -47,7 +47,7 @@ export async function generateLocalImage(prompt: string, aspect: "square" | "por
     const jobs = await (await get("/api/jobs")).json() as StudioJob[];
     job = jobs.find(item => item.id === job.id) ?? job;
   }
-  if (job.status !== "completed") throw new Error("Check Vico Studio Generations for the local job status.");
+  if (job.status !== "completed") throw new Error("Check Generations in Vico Studio Generation for the local job status.");
   const index = job.outputs?.findIndex(output => output.kind === "image") ?? -1;
   if (index < 0) throw new Error("Local ComfyUI finished without an image.");
   const image = await get(`/api/media?job=${job.id}&index=${index}`);

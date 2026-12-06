@@ -1,19 +1,31 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { isLocalAccmanRequest } from "@/lib/accman-access";
-import { getAccmanDevices, openAccmanDeviceApp } from "@/lib/accman-devices";
+import { getAccmanDeviceInfo, getAccmanDevices, openAccmanDeviceApp } from "@/lib/accman-devices";
 import { isSameOriginRequest } from "@/lib/request-origin";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 const noStore = { "Cache-Control": "private, no-store" };
+const deviceIdSchema = z.string().regex(/^[a-f0-9]{64}$/);
 const openSchema = z.object({
-  deviceId: z.string().regex(/^[a-f0-9]{64}$/),
+  deviceId: deviceIdSchema,
   app: z.enum(["google", "tiktok", "instagram"]),
 });
 
 export async function GET(request: Request) {
   if (!isLocalAccmanRequest(request)) {
     return NextResponse.json({ error: "Open ACCMAN from DistroNow Local to see connected phones." }, { status: 403, headers: noStore });
+  }
+  const id = new URL(request.url).searchParams.get("deviceId");
+  if (id !== null) {
+    if (!deviceIdSchema.safeParse(id).success) return NextResponse.json({ error: "Choose a connected phone." }, { status: 400, headers: noStore });
+    try {
+      const details = await getAccmanDeviceInfo(id);
+      if (!details) return NextResponse.json({ error: "This phone is offline or waiting for USB authorization." }, { status: 404, headers: noStore });
+      return NextResponse.json({ details }, { headers: noStore });
+    } catch {
+      return NextResponse.json({ error: "Could not read this phone's device information." }, { status: 503, headers: noStore });
+    }
   }
   try {
     return NextResponse.json(await getAccmanDevices(), { headers: noStore });

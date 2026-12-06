@@ -18,7 +18,7 @@ and Streamwin.
 
 ## Local Setup
 
-On Windows, [run DistroNow with local Supabase and Vico Studio](docs/local-workspace.md) for a local marketing workspace and optional local AI generation.
+On Windows, [run DistroNow with local Supabase and Vico Studio Generation](docs/local-workspace.md) for a local marketing workspace and optional local AI generation.
 
 ```bash
 npm install

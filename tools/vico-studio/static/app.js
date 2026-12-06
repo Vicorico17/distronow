@@ -20,6 +20,7 @@ const modelRuntimes = [
   { id: 'direct', label: 'Higgsfield API' },
 ];
 const executionOptions = [
+  { id: 'local-sd15', name: 'Stable Diffusion 1.5', kind: 'image', operation: 'text-image', runtimes: ['local'], provider: 'local', preset: 'photo', location: 'Local · ComfyUI', description: 'Start with a product photo template on your local GPU.', price: 'Local compute' },
   { id: 'local-comfy', name: 'Local ComfyUI workflow', kind: 'workflow', operation: 'workflows', runtimes: ['local'], provider: 'local', location: 'Local · ComfyUI', description: 'Import a workflow that uses the models installed on your computer.', price: 'Local compute' },
   { id: 'runpod-comfy', name: 'Runpod ComfyUI workflow', kind: 'workflow', operation: 'workflows', runtimes: ['runpod'], provider: 'runpod', location: 'Runpod · GPU Pod', description: 'Import a workflow for the ComfyUI server and models on your running pod.', price: 'Pod hourly rate' },
   { id: 'runpod-flux', name: 'FLUX.1 Schnell', kind: 'image', operation: 'text-image', runtimes: ['runpod'], provider: 'runpod_serverless', location: 'Runpod · Serverless', description: 'Generate one image from a text prompt.', price: '$0.0024 / megapixel', docs: 'https://www.runpod.io/models/black-forest-labs-flux-1-schnell' },
@@ -36,6 +37,8 @@ const modelOperations = [
   { id: 'image-3d', label: 'Image to 3D', detail: 'Create a 3D asset from an image.' },
   { id: 'workflows', label: 'Special Workflows', detail: 'Character sheets, ad generation, and draft finalization.' },
 ];
+const operationIcons = { all: '▦', 'text-image': '▧', 'image-image': '◈', 'text-video': '▶', 'image-video': '▸', 'video-video': '▣', 'reference-video': '◎', 'motion-transfer': '↝', 'image-3d': '◇', workflows: '✦' };
+const byModelName = (a, b) => modelLabel(a).localeCompare(modelLabel(b), undefined, { numeric: true });
 let liveEstimate = null;
 let expiryTimer;
 let preparedShot = '';
@@ -81,6 +84,8 @@ function renderProviders(){const cfg=boot.config;const local=health?.local;const
  updateReady();
 }
 const currentModel = () => catalog?.models.find(model => model.endpoint === $('model').value);
+const seedanceId = 'seedance25-direct';
+const choosingSeedance = () => $('model').value === seedanceId;
 function modelLabel(model) {
   if (!model.endpoint) return model.name;
   const segments = model.endpoint.split('/');
@@ -149,6 +154,7 @@ function renderModelFields() {
     $('resolution').replaceChildren(...legacy.resolutions.map(value => new Option(value)));
     $('duration-field').hidden = legacy.kind !== 'video';
     $('duration').replaceChildren(...(legacy.durations || []).map(value => new Option(value + ' seconds', value)));
+    if (legacy.default_duration) $('duration').value = legacy.default_duration;
   }
   syncPromptField();
   resetEstimate();
@@ -224,10 +230,13 @@ function updateReady() {
   if (!boot) return;
   const provider = $('provider').value;
   let reason = '';
-  if (provider === 'higgsfield' && !boot.config.hf_key_saved && !boot.config.hunch_key_saved) reason = 'Connect HUNCH or add a Higgsfield API key.';
-  if (provider === 'higgsfield' && !reason && !liveEstimate) reason = 'Check the live estimate to enable Generate.';
+  if (provider === 'higgsfield') {
+    if (choosingSeedance() && !boot.config.seedance_configured) reason = 'Set HF_CREDENTIALS in the DistroNow .env.local file, then reload.';
+    else if (!choosingSeedance() && !boot.config.hf_key_saved && !boot.config.hunch_key_saved) reason = 'Connect HUNCH or add a Higgsfield API key.';
+    if (!reason && !liveEstimate) reason = 'Check the estimated cost to enable Generate.';
+  }
   if (provider === 'runpod_serverless' && !boot.config.runpod_key_saved) reason = 'Add a Runpod API key with generation access in Connections.';
-  if (provider === 'runpod_serverless' && !boot.runpod_serverless) reason = 'Restart Vico Studio to enable Runpod Serverless.';
+  if (provider === 'runpod_serverless' && !boot.runpod_serverless) reason = 'Restart Vico Studio Generation to enable Runpod Serverless.';
   if (usesComfy(provider) && !workflow) reason = 'Import an API-format workflow to get started.';
   if (provider === 'local' && !workflow) reason = 'Choose a quick image template or import a workflow.';
   if (provider === 'runpod' && quickComfy) reason = 'Import a workflow for the models installed on your pod.';
@@ -267,7 +276,7 @@ function operationsFor(model) {
   if (model.operation) return [model.operation];
   const path = model.endpoint || '';
   if (model.kind === '3d') return ['image-3d'];
-  if (/\/(?:ai-influencer|ads-studio|finalize-draft)(?:\/|$)/.test(path)) return ['workflows'];
+  if (/\/(?:ai-influencer|ads-studio|cinema-studio|finalize-draft)(?:\/|$)/.test(path) || path.startsWith('marketing-studio/')) return ['workflows'];
   if (model.kind === 'image') {
     if (/\/(?:edit|image-to-image)(?:\/|$)/.test(path)) return ['image-image'];
     return model.fields?.image_url || model.fields?.image_urls ? ['text-image', 'image-image'] : ['text-image'];
@@ -283,7 +292,8 @@ function modelCard(model) {
     const required = Object.entries(model.fields || {}).filter(([, field]) => field.required).map(([name]) => fieldLabel(name));
     const price = model.price ? (model.provider || model.id === 'storyboard' || model.price.startsWith('720p test:') ? model.price : 'Published · ' + model.price) : 'Check live estimate';
     const open = model.id === 'storyboard' ? '<button class="secondary" data-go="storyboard">Open storyboard</button>'
-      : model.provider ? `<button class="secondary" data-open-engine="${esc(model.provider)}">Open in Create</button>`
+      : model.provider ? `<button class="secondary" data-open-engine="${esc(model.provider)}"${model.preset ? ` data-preset="${esc(model.preset)}"` : ''}>Open in Create</button>`
+      : model.setupOnly ? ''
       : `<button class="secondary" data-use-model="${esc(model.endpoint || model.id)}">Use model</button>`;
     const icon = model.kind === 'video' ? '▶' : model.kind === 'workflow' ? '≋' : '▧';
     return `<article class="panel model-card"><div class="model-card-top"><span class="engine-icon ${model.kind === 'video' ? 'lavender' : 'mint'}" aria-hidden="true">${icon}</span><span class="model-location">${esc(model.location)}</span></div>
@@ -291,18 +301,13 @@ function modelCard(model) {
       <small>${esc(price)}</small>
       <p>${esc(required.length ? 'Required · ' + required.join(', ') : model.description || 'Model settings in Create')}</p>
       <div class="model-actions">${open}
-      ${model.docs ? `<a href="${esc(safeURL(model.docs))}" target="_blank" rel="noopener noreferrer">Setup ↗</a>` : ''}</div></article>`;
+      ${model.docs ? `<a href="${esc(safeURL(model.docs))}" target="_blank" rel="noopener noreferrer">${model.setupOnly ? 'Open setup' : 'Model docs'} ↗</a>` : ''}</div></article>`;
 }
 
 function modelGroup(group, models, connectedCount) {
   const cards = models.map(modelCard);
-  if (group.id === 'workflows' && (modelRuntime === 'all' || modelRuntime === 'hunch') && !$('model-search').value.trim()) {
-    for (const model of catalog?.unavailable || []) {
-      cards.push(`<article class="panel model-card"><div class="model-location">Higgsfield · Separate setup</div><h3>${esc(model.name)}</h3><p>Uses a separate setup workflow.</p><div class="model-actions"><a href="${esc(safeURL(model.docs))}" target="_blank" rel="noopener noreferrer">Setup ↗</a></div></article>`);
-    }
-  }
   const empty = group.id === 'image-3d' && !connectedCount
-    ? 'No Image to 3D model is connected in this catalog.' : 'No models match this search.';
+    ? 'No Image to 3D model is connected.' : 'No models match these filters.';
   return `<section class="model-group" data-operation-group="${group.id}" aria-labelledby="model-group-${group.id}">
     <div class="model-group-header"><h2 id="model-group-${group.id}">${group.label}</h2><span>${models.length}</span></div>
     <p>${group.detail}</p>
@@ -320,33 +325,39 @@ function updateModelFilter(container, values, selected, attribute) {
       $(container).append(button);
     }
     button.setAttribute('aria-pressed', String(filter.id === selected));
-    button.textContent = filter.label + ' (' + filter.count + ')';
+    if (attribute === 'operation') {
+      button.innerHTML = `<span class="operation-icon" aria-hidden="true">${operationIcons[filter.id]}</span><span>${esc(filter.label)}</span><span class="operation-count">${filter.count}</span>`;
+    } else button.textContent = filter.label + ' (' + filter.count + ')';
   }
 }
 
 function renderCatalog() {
   const direct = !boot.config.hunch_key_saved && boot.config.hf_key_saved;
-  if (!direct && modelRuntime === 'direct') modelRuntime = 'all';
-  if (!direct) $('runtime-direct')?.remove();
   const location = direct ? 'Higgsfield · Direct API' : boot.config.hunch_key_saved ? 'HUNCH · Serverless' : 'HUNCH · Setup required';
-  const cloudModels = (catalog?.models || boot.models).map(model => ({ ...model, location, runtimes: [direct ? 'direct' : 'hunch'] }));
-  const models = [...cloudModels, ...executionOptions];
+  const cloudModels = studioModels().map(model => model.id === seedanceId
+    ? { ...model, location: 'Higgsfield · Direct API', runtimes: ['direct'] }
+    : { ...model, location, runtimes: [direct ? 'direct' : 'hunch'] });
+  const setupWorkflows = (catalog?.unavailable || []).map(model => ({
+    ...model, setupOnly: true, kind: 'workflow', operation: 'workflows', location: 'Higgsfield · Separate setup',
+    runtimes: ['hunch'], description: 'Uses a separate setup workflow.', price: '',
+  }));
+  const models = [...cloudModels, ...executionOptions, ...setupWorkflows].sort(byModelName);
   const search = $('model-search').value.trim().toLowerCase();
   const indexed = models.map(model => ({ model, operations: operationsFor(model) }));
-  const searchResults = indexed.filter(({ model, operations }) => [model.name, model.endpoint || '', model.location, ...modelOperations
+  const searchResults = indexed.filter(({ model, operations }) => [modelLabel(model), model.endpoint || model.path || '', model.location, ...modelOperations
     .filter(group => operations.includes(group.id)).map(group => group.label)]
     .some(value => value.toLowerCase().includes(search)));
   const matches = searchResults.filter(({ model }) => modelRuntime === 'all' || model.runtimes.includes(modelRuntime));
   const groups = new Map(modelOperations.map(group => [group.id, matches.filter(item => item.operations.includes(group.id))]));
   const visible = modelOperation === 'all' ? matches : groups.get(modelOperation);
   const status = visible.length + ' matching ' + (visible.length === 1 ? 'option' : 'options');
-  $('catalog-status').textContent = catalog || (modelRuntime !== 'all' && modelRuntime !== 'hunch') ? status
-    : status + ' · ' + (catalogError || 'Connect HUNCH for the full Higgsfield catalog.');
-  const runtimes = modelRuntimes.filter(runtime => runtime.id !== 'direct' || direct);
-  updateModelFilter('model-runtimes', [{ id: 'all', label: 'All providers', count: searchResults.length }, ...runtimes.map(runtime => ({
+  const showCatalogStatus = modelRuntime === 'all' || modelRuntime === 'hunch';
+  $('catalog-status').textContent = showCatalogStatus && (catalogError || !catalog)
+    ? status + ' · ' + (catalogError || 'Connect HUNCH for the full Higgsfield catalog.') : status;
+  updateModelFilter('model-runtimes', [{ id: 'all', label: 'All providers', count: searchResults.length }, ...modelRuntimes.map(runtime => ({
     ...runtime, count: searchResults.filter(({ model }) => model.runtimes.includes(runtime.id)).length,
   }))], modelRuntime, 'runtime');
-  const filters = [{ id: 'all', label: 'All', count: matches.length }, ...modelOperations.map(group => ({
+  const filters = [{ id: 'all', label: 'All workflows', count: matches.length }, ...modelOperations.map(group => ({
     ...group, count: groups.get(group.id).length,
   }))];
   updateModelFilter('model-operations', filters, modelOperation, 'operation');
@@ -357,14 +368,19 @@ function renderCatalog() {
     '<p class="panel model-empty">No models match this search.</p>';
 }
 
+function studioModels() {
+  if (!catalog) return boot.models;
+  return [...catalog.models, ...boot.models.filter(model => model.id === seedanceId)];
+}
+
 function populateModelPicker() {
   const previous = $('model').value;
-  const options = catalog?.models || boot.models;
+  const options = studioModels();
   const groups = modelOperations.map(group => {
     const optionsGroup = document.createElement('optgroup');
     optionsGroup.label = group.label;
     optionsGroup.append(...options.filter(model => operationsFor(model)[0] === group.id)
-      .map(model => new Option(modelLabel(model), model.endpoint || model.id)));
+      .sort(byModelName).map(model => new Option(modelLabel(model), model.endpoint || model.id)));
     return optionsGroup;
   });
   $('model').replaceChildren(...groups.filter(group => group.children.length));
@@ -391,7 +407,7 @@ async function loadCatalog() {
     catch { errorMessage = 'Could not load the HUNCH model catalog. Check the connection and refresh.'; }
   }
   if (settings !== boot.config) return;
-  catalog = result;
+  if (result || !settings.hunch_key_saved) catalog = result;
   catalogError = errorMessage;
   populateModelPicker();
 }
@@ -527,6 +543,12 @@ $('storyboard-shots').addEventListener('click', event => {
 });
 
 $('model-search').addEventListener('input', () => { if (boot) renderCatalog(); });
+$('reload-model-catalog').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try { await loadCatalog(); }
+  finally { button.disabled = false; }
+});
 $('model-operations').addEventListener('click', event => {
   const button = event.target.closest('[data-operation]');
   if (!button || !boot) return;
@@ -540,11 +562,13 @@ $('model-runtimes').addEventListener('click', event => {
   renderCatalog();
 });
 $('model-library').addEventListener('click', event => {
-  const engine = event.target.closest('[data-open-engine]')?.dataset.openEngine;
+  const action = event.target.closest('[data-open-engine]');
+  const engine = action?.dataset.openEngine;
   if (engine) {
     $('provider').value = engine;
     providerChanged();
     page('create');
+    if (action.dataset.preset) void loadQuickComfy(comfyPresets.find(preset => preset.id === action.dataset.preset), action, true);
     return;
   }
   const button = event.target.closest('[data-use-model]');
@@ -685,7 +709,7 @@ $('estimate').addEventListener('click', async () => {
     }
     liveEstimate = { body: JSON.stringify(body), quote: result.quote };
     $('estimate-value').textContent = money(result.usd);
-    $('estimate-note').textContent = 'Live estimate · ' + date(result.checked);
+    $('estimate-note').textContent = result.basis === 'published' ? 'Estimate from published rates' : 'Live estimate · ' + date(result.checked);
     expiryTimer = setTimeout(resetEstimate, result.quote ? Math.max(0, result.quote.expires * 1000 - Date.now()) : 600000);
     updateReady();
   } catch (error) {
@@ -705,7 +729,7 @@ $('generate-form').addEventListener('submit', event => {
   const estimate = liveEstimate;
   if (body.provider === 'higgsfield' && estimate?.body !== JSON.stringify(body)) {
     resetEstimate();
-    toast('Check the live estimate again.');
+    toast('Check the estimate again.');
     return;
   }
   const confirmation = {
@@ -721,7 +745,7 @@ $('generate-form').addEventListener('submit', event => {
   dialog.addEventListener('close', async () => {
     if (dialog.returnValue !== 'start') return;
     if (body.provider === 'higgsfield' && liveEstimate !== estimate) {
-      toast('Check the live estimate again.');
+      toast('Check the estimate again.');
       return;
     }
     submitting = true;

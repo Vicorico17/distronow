@@ -85,14 +85,14 @@ try {
                 Select-Object -First 1
             if ($uvPython) { $python = Join-Path $uvPython.FullName 'python.exe' }
         }
-        if (-not $python) { throw 'Install Python 3.11 or newer to start Vico Studio.' }
+        if (-not $python) { throw 'Install Python 3.11 or newer to start Vico Studio Generation.' }
         $studioProcess = Start-Process -FilePath $python -ArgumentList 'server.py' -WorkingDirectory $studioRoot -WindowStyle Hidden -PassThru
         for ($attempt = 0; $attempt -lt 20; $attempt++) {
             if ($studioProcess.HasExited) { break }
             try { $studioResponse = Invoke-WebRequest -Uri $studioUrl -UseBasicParsing -TimeoutSec 1; break } catch { Start-Sleep -Milliseconds 250 }
         }
     }
-    if (-not $studioResponse -or $studioResponse.Content -notmatch '<title>Vico Studio') { throw 'Vico Studio could not start on port 8765.' }
+    if (-not $studioResponse -or $studioResponse.Content -notmatch '<title>Vico Studio') { throw 'Vico Studio Generation could not start on port 8765.' }
     $env:DISTRONOW_LOCAL_STUDIO_EMBED = if ($studioResponse.Headers['Content-Security-Policy'] -like "*frame-ancestors $appUrl;*") { '1' } else { '0' }
 
     if ($OpenBrowser) {

@@ -7,7 +7,7 @@ test("global modules menu exposes every process module and the reencoder", async
 
   for (const name of [
     "Growth Suite",
-    "Content Creation",
+    "Brand & Audience Definition",
     "Social Accounts",
     "Email Marketing",
     "Video Clipping",

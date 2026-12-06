@@ -1,4 +1,4 @@
-"""Vico Studio: a loopback-only media dashboard. Python standard library only."""
+"""Vico Studio Generation: a loopback-only media dashboard. Python standard library only."""
 import base64
 import copy
 import ctypes
@@ -31,6 +31,9 @@ if not re.fullmatch(r'http://127\.0\.0\.1:[1-9][0-9]{0,4}', PARENT_ORIGIN):
 DEFAULTS = {'local_url': 'http://127.0.0.1:8188', 'remote_url': '', 'hush_url': '', 'hf_auth': 'Key', 'hf_balance': None, 'hf_balance_at': None}
 RUNPOD_IMAGE_ENDPOINT = 'https://api.runpod.ai/v2/black-forest-labs-flux-1-schnell'
 HUNCH_HIGGSFIELD_ENDPOINT = 'https://www.higgslaunch.com/api/integrations/vico/higgsfield'
+SEEDANCE_ID = 'seedance25-direct'
+# Standard text-to-video USD rates per output second from the model playground.
+SEEDANCE_RATES = {'480p': 0.1177, '720p': 0.2647, '1080p': 0.6518}
 RUNPOD_IMAGE_SIZES = {'1:1': (1024, 1024), '4:3': (1024, 768), '3:4': (768, 1024), '16:9': (1024, 576), '9:16': (576, 1024)}
 RUNPOD_SCHNELL_USD_PER_MEGAPIXEL = 0.0024
 RUNPOD_JOB_STATES = {'IN_QUEUE': 'queued', 'IN_PROGRESS': 'running', 'COMPLETED': 'completed', 'FAILED': 'failed', 'CANCELLED': 'canceled', 'CANCELED': 'canceled', 'TIMED_OUT': 'failed'}
@@ -39,6 +42,14 @@ MODELS = [
     {'id': 'soul2', 'name': 'Soul 2', 'kind': 'image', 'path': 'higgsfield-ai/soul/v2/standard', 'description': 'Portraits, fashion & editorial images', 'resolutions': ['720p', '1080p'], 'ratios': ['4:3', '16:9', '9:16', '1:1'], 'defaults': {'batch_size': 1, 'enhance_prompt': True}},
     {'id': 'kling4flash', 'name': 'Kling 4.0 Flash', 'kind': 'video', 'path': 'kling-video/v4.0-flash/text-to-video', 'description': 'Fast text-to-video · 3, 10 or 20 seconds', 'resolutions': ['720p'], 'ratios': ['16:9', '9:16', '1:1', '21:9'], 'durations': [3, 10, 20], 'defaults': {}},
 ]
+SEEDANCE = {
+    'id': SEEDANCE_ID, 'name': 'Seedance 2.5 · Text to Video (Direct API)', 'kind': 'video',
+    'path': 'bytedance/seedance-2.5/text-to-video', 'description': 'Text to Video · Direct Higgsfield API',
+    'resolutions': ['720p', '480p', '1080p'], 'ratios': ['16:9', '4:3', '1:1', '3:4', '9:16', '21:9'],
+    'durations': list(range(4, 31)), 'default_duration': 5, 'defaults': {},
+    'docs': 'https://console.higgsfield.ai/models/bytedance/seedance-2.5/text-to-video/api-reference',
+}
+MODELS.append(SEEDANCE)
 
 def now():
     return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
@@ -89,6 +100,26 @@ def key(name, config=None):
     cfg = config or load_config()
     return os.environ.get(env) or (protect(cfg[name], True) if cfg.get(name) else '')
 
+def seedance_credential():
+    credential = os.environ.get('HF_CREDENTIALS', '').strip()
+    if not credential:
+        # Only read the Higgsfield entry from the DistroNow local env file.
+        try:
+            with (ROOT.parents[1] / '.env.local').open(encoding='utf-8-sig') as settings:
+                for line in settings:
+                    name, _, value = line.partition('=')
+                    if name.strip().removeprefix('export ') == 'HF_CREDENTIALS':
+                        credential = value.strip().strip('"\'')
+        except OSError:
+            return ''
+    return credential if re.fullmatch(r'[^:\s]+:[^:\s]+', credential) else ''
+
+def seedance_headers():
+    credential = seedance_credential()
+    if not credential:
+        raise ValueError('Set HF_CREDENTIALS in the DistroNow .env.local file.')
+    return {'Authorization': 'Key ' + credential}
+
 def validate_url(value, local=False):
     p = urlparse(value)
     if p.scheme not in ('http', 'https') or not p.hostname or p.username or p.password or p.query or p.fragment:
@@ -132,7 +163,9 @@ def update_config(body):
 
 def public_config():
     cfg = load_config()
-    return {k: cfg[k] for k in DEFAULTS} | {k + '_saved': bool(key(k, cfg)) for k in ('hf_key', 'hunch_key', 'runpod_key', 'remote_key')}
+    return ({k: cfg[k] for k in DEFAULTS}
+            | {k + '_saved': bool(key(k, cfg)) for k in ('hf_key', 'hunch_key', 'runpod_key', 'remote_key')}
+            | {'seedance_configured': bool(seedance_credential())})
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -266,7 +299,7 @@ def hf_payload(body):
         raise ValueError('Unsupported resolution or aspect ratio.')
     payload = {**model['defaults'], 'prompt': prompt, 'resolution': resolution, 'aspect_ratio': ratio}
     if model['kind'] == 'video':
-        duration = int(body.get('duration', 10))
+        duration = int(body.get('duration', model.get('default_duration', 10)))
         if duration not in model['durations']:
             raise ValueError('Unsupported duration.')
         payload['duration'] = duration
@@ -288,6 +321,10 @@ def prepare_workflow(body):
 def estimate(body):
     if body.get('provider') != 'higgsfield':
         raise ValueError('Live estimates are available for Higgsfield.')
+    if body.get('model') == SEEDANCE_ID:
+        _, payload = hf_payload(body)
+        return {'usd': round(SEEDANCE_RATES[payload['resolution']] * payload['duration'], 4),
+                'checked': now(), 'basis': 'published'}
     if 'hf_input' in body:
         data = hunch_model_input(body)
         result = remote(HUNCH_HIGGSFIELD_ENDPOINT, {'operation': 'estimate', **data}, hunch_headers(), timeout=25)
@@ -323,7 +360,15 @@ def submit(body):
             raise ValueError('Enter a campaign prompt.')
         job['campaign'] = {'id': brief_id, 'title': title.strip()}
     if provider == 'higgsfield':
-        if 'hf_input' in body:
+        if body.get('model') == SEEDANCE_ID:
+            if body.get('confirmed') is not True:
+                raise ValueError('Confirm the paid Higgsfield generation first.')
+            model, payload = hf_payload(body)
+            headers = seedance_headers()
+            url = 'https://api.higgsfield.ai/' + model['path']
+            job.update(hf_connection='seedance_direct', model=model['name'],
+                       estimate_usd=round(SEEDANCE_RATES[payload['resolution']] * payload['duration'], 4))
+        elif 'hf_input' in body:
             data = hunch_model_input(body)
             price = body.get('quote')
             if body.get('confirmed') is not True or not isinstance(price, dict):
@@ -388,6 +433,20 @@ def refresh_job(job):
         if job['provider'] == 'higgsfield':
             if job.get('hf_connection') == 'hunch':
                 result = remote(HUNCH_HIGGSFIELD_ENDPOINT, {'operation': 'status', 'request_id': job['request_id']}, hunch_headers(), timeout=25)
+            elif job.get('hf_connection') == 'seedance_direct':
+                result = remote('https://api.higgsfield.ai/requests/' + rid + '/status', headers=seedance_headers())
+                status = result.get('status', job['status'])
+                video = (result.get('video') or {}).get('url')
+                job['status'] = {'nsfw': 'moderated', 'blocked': 'moderated', 'cancelled': 'canceled'}.get(status, status)
+                job['outputs'] = []
+                job['expires_at'] = result.get('expires_at')
+                if job['status'] == 'completed':
+                    if isinstance(video, str) and urlparse(video).scheme == 'https' and urlparse(video).hostname:
+                        job['outputs'] = [{'kind': 'video', 'url': video}]
+                    else:
+                        job.update(status='failed', error='Higgsfield completed the request without a usable video URL.')
+                save_job(job)
+                return job
             else:
                 result = remote('https://api.higgsfield.ai/requests/' + rid + '/status', headers=hf_headers())
             job['status'] = result.get('status', job['status'])
@@ -550,7 +609,7 @@ def main():
             save_job(job)
     httpd = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
     threading.Thread(target=poll_jobs, daemon=True).start()
-    print(f'Vico Studio ready at http://127.0.0.1:{args.port}', flush=True)
+    print(f'Vico Studio Generation ready at http://127.0.0.1:{args.port}', flush=True)
     httpd.serve_forever()
 
 if __name__ == '__main__':

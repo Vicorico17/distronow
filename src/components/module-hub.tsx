@@ -6,7 +6,7 @@ import {
   ArrowRight, ArrowUpRight, AudioLines, BookOpen, Bot, Camera, ChartNoAxesCombined,
   ChevronDown, CirclePlay, Clapperboard, Compass, ContactRound, Cpu, Database, FileText,
   Focus, Image, Layers3, LayoutGrid, Mail, Megaphone, Mic, MonitorPlay, NotebookPen,
-  Orbit, Rocket, ScanLine, Scissors, Search, Sparkles, SquareStack, Users, Video, Workflow, X,
+  Orbit, Rocket, ScanLine, Scissors, Search, Smartphone, Sparkles, SquareStack, Users, Video, Workflow, X,
   type LucideIcon,
 } from "lucide-react";
 import type { getModuleHub, HubModule } from "@/lib/module-hub";
@@ -17,7 +17,7 @@ const icons: Record<string, LucideIcon> = {
   clipro: Scissors, "content-library": BookOpen, "metadata-reencoder": ScanLine,
   "growth-suite": ChartNoAxesCombined, "leads-finder": ContactRound, "seo-geo": Search,
   "email-marketing": Mail, launched: Rocket, loro: Users, "brand-profile": Focus,
-  accman: Layers3, operations: Megaphone, migration: Database, blueprint: Workflow,
+  accman: Smartphone, operations: Megaphone, migration: Database, blueprint: Workflow,
   autoart: AudioLines, streamwin: MonitorPlay, masscall: Mic, aclienti: NotebookPen,
   reclip: CirclePlay, orbit: Orbit, ttvfans: Bot, autogtm: Compass, "fal-video-runner": Video,
   heliosgen: Image, "ai-marketing-os": LayoutGrid, "script-generation": FileText,
@@ -28,12 +28,16 @@ const icons: Record<string, LucideIcon> = {
 
 const references = ["Contributing projects", "Playbooks & references"] as const;
 
+function ModuleMark({ slug }: { slug: string }) {
+  const Icon = icons[slug] ?? LayoutGrid;
+  return <span className={styles.icon} aria-hidden="true"><Icon /></span>;
+}
+
 function ModuleCard({ module }: { module: HubModule }) {
-  const Icon = icons[module.slug] ?? LayoutGrid;
   return (
     <Link className={styles.card} href={module.href} aria-label={module.action}>
-      <span className={styles.icon}><Icon aria-hidden="true" /></span>
-      <ArrowUpRight className={styles.cardArrow} aria-hidden="true" />
+      <ModuleMark slug={module.slug} />
+      <ArrowRight className={styles.cardArrow} aria-hidden="true" />
       <h3>{module.name}</h3>
       <p>{module.description}</p>
       {module.status ? <small>{module.status}</small> : null}
@@ -41,9 +45,9 @@ function ModuleCard({ module }: { module: HubModule }) {
   );
 }
 
-type ModuleHubProps = ReturnType<typeof getModuleHub> & { projectName?: string };
+type ModuleHubProps = ReturnType<typeof getModuleHub> & { projectName?: string; projectId?: string; featureAccman?: boolean };
 
-export function ModuleHub({ groups, references: entries, projectName }: ModuleHubProps) {
+export function ModuleHub({ groups, references: entries, projectName, projectId, featureAccman }: ModuleHubProps) {
   const [query, setQuery] = useState("");
   const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const filtering = terms.length > 0;
@@ -51,11 +55,14 @@ export function ModuleHub({ groups, references: entries, projectName }: ModuleHu
     const text = `${module.name} ${module.slug.replaceAll("-", " ")} ${module.description}`.toLowerCase();
     return terms.every((term) => text.includes(term));
   };
-  const content = groups.flatMap(({ cards }) => cards).find(({ slug }) => slug === "content-studio");
-  const studio = groups.flatMap(({ cards }) => cards).find(({ slug }) => slug === "production");
+  const modules = groups.flatMap(({ cards }) => cards);
+  const content = modules.find(({ slug }) => slug === "content-studio");
+  const studio = modules.find(({ slug }) => slug === "production");
+  const accman = featureAccman ? modules.find(({ slug }) => slug === "accman") : undefined;
+  const featured = [accman, content, studio];
   const visibleGroups = groups.map((group) => ({
     ...group,
-    cards: group.cards.filter((module) => filtering ? matches(module) : module !== content && module !== studio),
+    cards: group.cards.filter((module) => filtering ? matches(module) : !featured.includes(module)),
   })).filter(({ cards }) => cards.length > 0);
   const visibleReferences = entries.filter(matches);
   const resultCount = visibleGroups.reduce((count, { cards }) => count + cards.length, 0) + visibleReferences.length;
@@ -66,7 +73,8 @@ export function ModuleHub({ groups, references: entries, projectName }: ModuleHu
         <nav className={styles.top} aria-label="Main navigation">
           <Link className={styles.brand} href="/"><span aria-hidden="true"><LayoutGrid /></span>DistroNow</Link>
           <div className={styles.topLinks}>
-            {studio ? <Link href={studio.href}>Vico Studio</Link> : null}
+            {projectId ? <Link href={`/projects/${projectId}/status`}>Campaign status board</Link> : null}
+            {studio ? <Link href={studio.href}>{studio.name}</Link> : null}
             <Link href="/projects">Projects</Link>
             {projectName ? <Link href="/account">Account</Link> : <Link href="/process">Process</Link>}
           </div>
@@ -85,13 +93,24 @@ export function ModuleHub({ groups, references: entries, projectName }: ModuleHu
         </div>
 
         {content && !filtering ? (
-          <section className={styles.featured} aria-label="Featured modules" data-studio={Boolean(studio)}>
+          <section className={styles.featured} aria-label="Featured modules" data-studio={Boolean(studio)} data-accman={Boolean(accman)}>
+            {accman ? (
+              <Link className={styles.accmanCard} href={accman.href} aria-label="Open ACCMAN">
+                <ModuleMark slug={accman.slug} />
+                <h2>{accman.name}</h2>
+                <p>View your phone rack and manage Google, TikTok, and Instagram accounts.</p>
+                <span className={styles.heroAction}>Open ACCMAN <ArrowRight aria-hidden="true" /></span>
+                <div className={styles.phoneArt} aria-hidden="true">
+                  <span /><span /><span />
+                </div>
+              </Link>
+            ) : null}
             <Link className={styles.heroCard} href={content.href} aria-label={content.action}>
               <div className={styles.heroContent}>
-                <span className={styles.icon}><Sparkles aria-hidden="true" /></span>
+                <ModuleMark slug={content.slug} />
                 <h2>{content.name}</h2>
                 <p>{content.description}</p>
-                <span className={styles.heroAction}>Open Content Creation <ArrowRight aria-hidden="true" /></span>
+                <span className={styles.heroAction}>{content.action} <ArrowRight aria-hidden="true" /></span>
               </div>
               <div className={styles.art} aria-hidden="true">
                 <span className={styles.artPaper}><FileText /></span>
@@ -100,17 +119,17 @@ export function ModuleHub({ groups, references: entries, projectName }: ModuleHu
               </div>
             </Link>
             {studio ? (
-              <Link className={styles.studioCard} href={studio.href} aria-label="Open Vico Studio">
-                <span className={styles.icon}><Clapperboard aria-hidden="true" /></span>
+              <Link className={styles.studioCard} href={studio.href} aria-label={studio.action}>
+                <ModuleMark slug={studio.slug} />
                 <ArrowUpRight className={styles.cardArrow} aria-hidden="true" />
-                <h2>Vico Studio</h2>
+                <h2>{studio.name}</h2>
                 <p>Create images and video with three generation options.</p>
                 <ul>
                   <li><Cpu aria-hidden="true" /> Local ComfyUI</li>
                   <li><Layers3 aria-hidden="true" /> RunPod</li>
                   <li><Sparkles aria-hidden="true" /> Higgsfield</li>
                 </ul>
-                <span className={styles.studioAction}>Open Vico Studio <ArrowRight aria-hidden="true" /></span>
+                <span className={styles.studioAction}>{studio.action} <ArrowRight aria-hidden="true" /></span>
               </Link>
             ) : null}
           </section>

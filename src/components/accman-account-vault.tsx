@@ -23,7 +23,42 @@ type Account = {
 
 type SearchField = keyof typeof accmanSearchFields;
 
-type Phone = { id: string; model: string; suffix: string; state: string };
+type Phone = { id: string; model: string | null; suffix: string; state: string; number: number | null };
+
+function phoneLabel(phone: Phone) {
+  return phone.number == null ? `${phone.model ?? "Android"} · ${phone.suffix}` : `Phone ${String(phone.number).padStart(2, "0")}`;
+}
+
+function PhoneInformation({ phoneId }: { phoneId: string }) {
+  const [details, setDetails] = useState<{ label: string; value: string }[]>([]);
+  const [status, setStatus] = useState("Reading device information…");
+
+  useEffect(() => {
+    const request = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch(`/api/accman/devices?deviceId=${phoneId}`, { cache: "no-store", signal: request.signal });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error ?? "Device information is unavailable.");
+        if (request.signal.aborted) return;
+        setDetails(data.details);
+        setStatus("");
+      } catch (error) {
+        if (!request.signal.aborted) setStatus(error instanceof Error ? error.message : "Device information is unavailable.");
+      }
+    }
+    void load();
+    return () => request.abort();
+  }, [phoneId]);
+
+  return <section className="accman-device-info" aria-labelledby="accman-device-info-title">
+    <h3 id="accman-device-info-title">Device information</h3>
+    {status && <p className="accman-dialog-message" role="status">{status}</p>}
+    {details.length > 0 && <dl>
+      {details.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+    </dl>}
+  </section>;
+}
 
 const deviceActions = [
   { app: "google", name: "Google", label: "Google account settings" },
@@ -49,8 +84,12 @@ function AccmanPhoneControls({ onUsePhone, accounts }: { onUsePhone: (phone: Pho
     return fetch("/api/accman/devices", { cache: "no-store", signal }).then(async response => {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Could not read the connected phones.");
-      setPhones(data.devices);
-      setStatus(data.configured && data.devices.length ? "" : "Open ControlPhone to connect the Android phones.");
+      const devices: Phone[] = data.devices;
+      setPhones(devices);
+      if (!data.configured) setStatus("ControlPhone is unavailable on this PC.");
+      else if (devices.some(phone => phone.state === "device")) setStatus("");
+      else if (devices.some(phone => phone.state === "unauthorized")) setStatus("Unlock your phones and approve the USB debugging prompt, then refresh.");
+      else setStatus("No phones detected over USB. Check the rack’s power and USB data cable, then refresh.");
     }).catch(error => {
       if (signal?.aborted) return;
       setPhones([]);
@@ -66,16 +105,16 @@ function AccmanPhoneControls({ onUsePhone, accounts }: { onUsePhone: (phone: Pho
 
   return <section className="accman-phone-controls" aria-label="Connected phones">
     <header className="accman-rack-head">
-      <div><h2>Phone rack</h2><p>Pick a phone by its serial suffix.</p></div>
+      <div><h2>Phone rack</h2><p>Phone numbers match ControlPhone.</p></div>
       <div className="accman-rack-actions"><span className="accman-online"><i />{ready} online</span><button className="secondary-action" type="button" onClick={() => void loadPhones()}><RefreshCw aria-hidden="true" /> Refresh</button></div>
     </header>
     <div className="accman-phone-grid" role="group" aria-label="Choose one phone">
       {phones.map(item => {
         const account = linked.get(item.id);
-        return <button className="accman-phone-tile" type="button" key={item.id} aria-haspopup="dialog" disabled={item.state !== "device"} onClick={() => onUsePhone(item)}>
-          <div><Smartphone aria-hidden="true" /><strong>{item.suffix}</strong><i data-online={item.state === "device"} /></div>
-          <span>{account?.label || item.model}</span>
-          <small>{item.state !== "device" ? item.state : account?.email ? "Google added" : account ? "Setup started" : "Ready to set up"}</small>
+        return <button className="accman-phone-tile" type="button" key={item.id} aria-haspopup="dialog" onClick={() => onUsePhone(item)}>
+          <div><Smartphone aria-hidden="true" /><strong>{phoneLabel(item)}</strong><i data-online={item.state === "device"} /></div>
+          {account?.label && <span>{account.label}</span>}
+          <small>{item.state === "unauthorized" ? "Approve USB debugging" : item.state !== "device" ? "Offline" : account?.email ? "Google added" : account ? "Setup started" : "Ready to set up"}</small>
         </button>;
       })}
     </div>
@@ -107,7 +146,8 @@ function OpenOnPhone({ phone, action }: { phone: Phone; action: DeviceAction }) 
   }
 
   return <div className="accman-platform-action">
-    <button className="secondary-action" type="button" disabled={busy} onClick={() => void openApp()}>Open {action.app === "google" ? "Google settings" : action.name} on phone</button>
+    <button className="secondary-action" type="button" disabled={busy || phone.state !== "device"} onClick={() => void openApp()}>Open {action.app === "google" ? "Google settings" : action.name} on phone</button>
+    {phone.state !== "device" && <small>Connect this phone over USB to open apps.</small>}
     <small className="accman-rack-status" role="status">{status}</small>
   </div>;
 }
@@ -316,7 +356,7 @@ export function AccmanAccountVault({ localDevices = false }: { localDevices?: bo
       <form id="accman-editor" key={editing?.id ?? selectedPhone?.id ?? "new"} className="core-utility-form accman-vault-form" onSubmit={save} autoComplete="off">
         {!localDevices && <div className="operation-panel-head"><span>{editing ? `Edit ${editing.device_label || editing.email}` : "Phone account setup"}</span><small>Start with a phone label or Google email</small></div>}
         <div className="accman-vault-fields">
-          <label>Phone label <input name="deviceLabel" defaultValue={editing?.device_label ?? (selectedPhone ? `${selectedPhone.model} · ${selectedPhone.suffix}` : "")} placeholder="Phone 01" maxLength={80} /></label>
+          <label>Phone label <input name="deviceLabel" defaultValue={editing?.device_label ?? (selectedPhone ? phoneLabel(selectedPhone) : "")} placeholder="Phone 01" maxLength={80} /></label>
           <label>Account name <input name="label" defaultValue={editing?.label ?? ""} placeholder="Optional label" maxLength={120} /></label>
         </div>
         <fieldset className="accman-platform"><legend>Google</legend><div className="accman-vault-fields accman-google-fields">
@@ -336,12 +376,18 @@ export function AccmanAccountVault({ localDevices = false }: { localDevices?: bo
   );
 
   if (localDevices) {
+    const emailAccounts = accounts.filter(account => account.email);
     return <section className="accman-vault">
       <AccmanPhoneControls accounts={accounts} onUsePhone={phone => void configurePhone(phone)} />
+      {emailAccounts.length > 0 && <details className="accman-vault-import accman-email-list">
+        <summary>Email list</summary>
+        <ul>{emailAccounts.map(account => <li key={account.id}>{account.email}</li>)}</ul>
+      </details>}
       <dialog className="accman-phone-dialog" aria-labelledby="accman-phone-title" ref={phoneDialog} onClose={closePhone}
         onCancel={event => { if (busy) event.preventDefault(); }}>
         <header className="accman-dialog-head">
-          <div><h2 id="accman-phone-title">{selectedPhone ? `${selectedPhone.model} · ${selectedPhone.suffix}` : "Phone"}</h2>
+          <div><h2 id="accman-phone-title">{selectedPhone ? phoneLabel(selectedPhone) : "Phone"}</h2>
+            {selectedPhone?.number != null && selectedPhone.model && <p>{selectedPhone.model}</p>}
             {editing?.label && <p>{editing.label}</p>}</div>
           <button className="secondary-action" aria-label="Close phone" type="button" disabled={busy} onClick={() => phoneDialog.current?.close()}><X aria-hidden="true" /></button>
         </header>
@@ -364,6 +410,7 @@ export function AccmanAccountVault({ localDevices = false }: { localDevices?: bo
                 <OpenOnPhone key={selectedPhone.id + selectedPlatform.app} phone={selectedPhone} action={selectedPlatform} />
               </section>}
             </div>
+            <PhoneInformation key={selectedPhone.id} phoneId={selectedPhone.id} />
           </>}
           {message && <p className="accman-dialog-message" role="status">{message}</p>}
         </>}

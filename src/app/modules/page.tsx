@@ -1,7 +1,7 @@
 import { ModuleHub } from "@/components/module-hub";
-import { getLocalStudioUrl } from "@/lib/local-studio";
+import { getLocalStudioUrl, isLocalWorkspace } from "@/lib/local-studio";
 import { getModuleHub } from "@/lib/module-hub";
 
 export default function ModulesPage() {
-  return <ModuleHub {...getModuleHub(undefined, getLocalStudioUrl())} />;
+  return <ModuleHub {...getModuleHub(undefined, getLocalStudioUrl())} featureAccman={isLocalWorkspace()} />;
 }

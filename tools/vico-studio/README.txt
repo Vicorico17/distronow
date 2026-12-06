@@ -1,5 +1,5 @@
-VICO STUDIO
-===========
+VICO STUDIO GENERATION
+======================
 Use "Start DistroNow Local.cmd" from the DistroNow project root.
 For standalone use, run python server.py and open http://127.0.0.1:8765.
 Requires Python 3.11+. No packages or build step.
